@@ -4,7 +4,7 @@
 
 ## 独立绿色版
 
-下载 `ImageCompress-3.1.0-windows-x64-portable.zip`，完整解压到可写文件夹，双击 `ImageCompress.exe` 即可使用。自带所需 Qt 和运行组件，**无需安装 Win顺、Python 或 VC++ 运行库**，不需要管理员权限。
+下载 `ImageCompress-3.1.1-windows-x64-portable.zip`，完整解压到可写文件夹，双击 `ImageCompress.exe` 即可使用。自带所需 Qt 和运行组件，**无需安装 Win顺、Python 或 VC++ 运行库**，不需要管理员权限。
 
 主题、窗口请求及 QML 缓存保存在程序目录的 `data/` 中，图片默认输出到原图目录。移动时保留整个文件夹，不能只复制 EXE。右键菜单可选安装，并与 Win顺插件的菜单分别注册；移动或删除已注册菜单的绿色版前先卸载其菜单。详见 [绿色版说明](https://github.com/lifei6671/winshun-image-compress/blob/master/PORTABLE.md)。
 
@@ -12,7 +12,9 @@
 
 支持 Windows x64，要求提供 Qt 6.12 的 Win顺 0.23.0 或更高版本。安装包自带图片编码器，**无需安装 Python，也不另带 Qt/PySide**。宿主换用其他 Qt 次版本时，需要匹配版本的插件。
 
-从 [Releases](https://github.com/lifei6671/winshun-image-compress/releases) 下载 `lifei.image-compress-3.1.0.wsplugin`，在 Win顺「设置 → 插件 → 从压缩包安装」中安装，确认权限并启用，输入 `img` 按 Enter 打开窗口。
+从 [Releases](https://github.com/lifei6671/winshun-image-compress/releases) 下载 `image.compress-3.1.1.wsplugin`，在 Win顺「设置 → 插件 → 从压缩包安装」中安装，确认权限并启用，输入 `img` 按 Enter 打开窗口。
+
+3.1.1 起插件标识为 `image.compress`，作者显示名为 `Image Compress`。已安装旧标识版本时，请先在旧版工具中卸载右键菜单，再卸载旧插件并安装新包；不同标识不会通过插件自动更新互相替换。GitHub 账号、仓库地址及历史版本保持原样。
 
 - 默认「智能压缩、原格式」，拖入图片后自动处理。
 - 结果保存到原图目录，文件名加 `-compressed`；显式转换格式加 `-converted`，重名自动递增，原图和已有结果不覆盖。

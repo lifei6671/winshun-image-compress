@@ -59,7 +59,8 @@ jobs:
       - name: Archive the exact plugin source commit
         run: |
           $version = (Get-Content plugin.json -Raw | ConvertFrom-Json).version
-          git archive --format=zip --output="dist/lifei.image-compress-$version-source.zip" HEAD
+          $id = (Get-Content plugin.json -Raw | ConvertFrom-Json).id
+          git archive --format=zip --output="dist/$id-$version-source.zip" HEAD
           if ($LASTEXITCODE -ne 0) { throw "Cannot archive source" }
           git rev-parse HEAD | Set-Content -Encoding utf8 dist/SOURCE-COMMIT.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

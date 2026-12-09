@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(WinShunImageCompress VERSION 3.1.0 LANGUAGES C CXX RC)
+project(WinShunImageCompress VERSION 3.1.1 LANGUAGES C CXX RC)
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "Use Windows x64 MSVC Release")
 endif()

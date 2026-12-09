@@ -159,7 +159,7 @@ class Protocol : public QObject {
                 appearance = params.value("appearance").toObject();
                 if (appearance.isEmpty())
                     appearance = {{"theme", params.value("theme").toString("dark")}};
-                result = QJsonObject{{"protocolVersion", "1"}, {"name", "lifei.image-compress"}};
+                result = QJsonObject{{"protocolVersion", "1"}, {"name", "image.compress"}};
             } else if (method == "query") {
                 QJsonArray files;
                 for (const auto &path : paths(params.value("text").toString()))
