@@ -12,7 +12,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-2025
+    # Match the Qt SDK and bundled CRT: build with the MSVC 2022 toolset.
+    runs-on: windows-2022
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONDONTWRITEBYTECODE: '1'
