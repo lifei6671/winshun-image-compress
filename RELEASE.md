@@ -26,7 +26,7 @@ python -B tools/fetch_sources.py --output dist/sources
 ## 发布与插件库收录
 
 1. 确认仓库公开、Issues 可用，核对清单的版本、主页、许可证及共享 Qt 约束。
-2. 提交并推送分支，用 PR 或手动触发检查 Build and release。工作流仅 main、PR、标签或手动触发；普通功能分支 push 不自动构建。
+2. 提交并推送分支，用 PR 或手动触发检查 Build and release。工作流仅 master、PR、标签或手动触发；普通功能分支 push 不自动构建。
 3. 审核实际安装包、对应插件源码和第三方源码附件。HEVC 专利要求与开源版权许可分别核对。
 4. 准备正式发布时，创建清单一致的版本标签并推送：
 
