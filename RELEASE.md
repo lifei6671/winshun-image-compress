@@ -1,52 +1,48 @@
 # 发布流程
 
-本仓库生成 Windows x64 的 Win顺社区原生插件。官方限制为压缩包不超过 64 MiB、解压后不超过 256 MiB、单文件不超过 64 MiB。安装包含 EXE/DLL，插件库条目使用 `review: "unreviewed-native"`。
+3.x 是 Windows x64 C++ 原生插件，共享宿主 Qt 6.12。官方限制：压缩包不超过 64 MiB、解包不超过 256 MiB、单文件不超过 64 MiB。安装包不包含 Python、PySide 或 Qt DLL，插件库条目使用 `review: "unreviewed-native"`。
 
-## 本地验收
+## 本地构建与验收
 
-使用 CPython 3.14 x64，在仓库根目录按 README 安装锁定依赖，然后运行测试及构建。目标目录应不存在同名安装包，旧包不会被覆盖。
+安装 VS 2022 C++ 桌面开发、Windows SDK、Git 和开发用 Python 3.14：
 
 ```powershell
-python -B -X utf8 -m unittest discover -q
-python -B -X utf8 tools/build_package.py dist
+./tools/build-native.ps1 -Dependencies C:/BuildCache/winshun-image
+python -B -m unittest test_release -q
+python -B tools/native-package.py --stage build/native/stage --output dist --dependencies C:/BuildCache/winshun-image
+
 git clone https://github.com/LingCore/WinShun-plugins.git .release-tools
 git -C .release-tools checkout d6d9d44d6bb0dbf3f510930a2b8b8f731529d325
-python -B -X utf8 tools/verify_package.py dist/lifei.image-compress-2.1.2.wsplugin --registry .release-tools
-python -B -X utf8 tools/fetch_sources.py --output dist/sources
+python -B tools/verify_package.py dist/lifei.image-compress-3.0.0.wsplugin --registry .release-tools
+python -B tools/fetch_sources.py --output dist/sources
 ```
 
-`verify_package.py` 对实际压缩包运行官方检查，再从隔离目录启动界面和编码工作进程。图片、测试依赖、完整开发工具和历史基准缓存不进入运行包。
+构建下载哈希锁定的 Qt 开发 SDK、HEIF 文件和源码，并按固定 vcpkg 提交构建静态图像库。自动运行 native_tests、codec_tests 和 runtime_tests。可用 `-QtRoot` 指定 SDK、`-HostQt` 指定实际宿主 DLL 目录。共享运行模块要求 Qt 6.12，Qt SDK 只用于开发，不附入运行包。
 
-`sources` 中的对应源码和构建材料作为独立 Release 附件，与运行包同时分发，详见 THIRD-PARTY.md 及源清单。官方包格式检查不代替许可证与 HEVC 专利权判断。
+`verify_package.py` 运行固定提交的官方检查器，逐文件核对安装包哈希，再在清除 Python/Qt PATH 的环境用真实宿主启动五格式编码及 QML 队列/截图。没有 Win顺的 CI 使用 `--qt-sdk SDK路径` 构造裁剪的同等共享运行环境。单纯检查 ZIP 不代表实际宿主验收。
 
-## 首次发布
+输出目录不得已有同名包。运行包使用固定时间戳与顺序；相同工具链可复编对比。MSVC 编译器版本也影响结果，vcpkg/SDK/依赖哈希固定不代表任意 Windows 编译环境逐字节相同。
 
-1. 在 GitHub 确认仓库公开且已启用 Issues。
-2. 提交发布源码、依赖锁、原生文件和工作流，核对 `plugin.json` 的版本、最低宿主版本、主页和许可证。
-3. 推送分支并检查 Actions 的 Build and release。普通分支、PR、手动运行只生成构建附件。
-4. 准备正式发布时创建与清单版本一致的标签，再推送标签。
+## 发布与插件库收录
+
+1. 确认仓库公开、Issues 可用，核对清单的版本、主页、许可证及共享 Qt 约束。
+2. 提交并推送分支，用 PR 或手动触发检查 Build and release。工作流仅 main、PR、标签或手动触发；普通功能分支 push 不自动构建。
+3. 审核实际安装包、对应插件源码和第三方源码附件。HEVC 专利要求与开源版权许可分别核对。
+4. 准备正式发布时，创建清单一致的版本标签并推送：
 
 ```powershell
-git tag v2.1.2
-git push origin v2.1.2
+git tag v3.0.0
+git push origin v3.0.0
 ```
 
-标签构建通过后，工作流发布正式 Release，附上运行包、精确插件源码归档、依赖源码、源码提交和 SHA256SUMS.txt，再用官方工具生成条目。已发布的同名附件会先比较 SHA-256，内容不同时停止，需升版本。
+标签构建通过后，工作流先创建草稿，上传运行包、精确 Git 源码归档、SOURCE-COMMIT.txt、依赖源码及 SHA256SUMS.txt，然后转为正式 Release。已有同名附件必须与本地哈希相同，内容不同时停止并要求升版本。
 
-首次提交时 Fork [WinShun-plugins](https://github.com/LingCore/WinShun-plugins)，只添加 `plugins/lifei.image-compress.json`。条目可从发布任务摘要复制，也可从真实附件生成。
+官方条目可以从真实附件生成：
 
 ```powershell
-python .release-tools/tools/entry.py https://github.com/lifei6671/winshun-image-compress/releases/download/v2.1.2/lifei.image-compress-2.1.2.wsplugin --category images --print
+python .release-tools/tools/entry.py https://github.com/lifei6671/winshun-image-compress/releases/download/v3.0.0/lifei.image-compress-3.0.0.wsplugin --category images --print
 ```
 
-检查条目的 `repo`、`review`、`categories` 和 `autoUpdate` 后提交 PR。工具生成的版本、权限、大小和哈希保持原值。尚未上传真实 Release 时不能做联网收录验收。
+首次向 [WinShun-plugins](https://github.com/LingCore/WinShun-plugins) 提交 `plugins/lifei.image-compress.json`。保留工具计算的哈希、大小、权限，核对原生类别及更新设置。未发布真实附件之前不声称已完成联网收录。
 
-## 更新与构建证据
-
-更新时修改版本、提交并推送新标签。开启 `autoUpdate` 后由插件库定期检查，原生插件更新仍由用户确认，已公开同版本附件保持固定。
-
-官方工具固定在提交 `d6d9d44d6bb0dbf3f510930a2b8b8f731529d325`，更新它时重新核对检查规则。工作流固定 action 提交与 Python 3.14.6，wheel 带版本和哈希，原生程序使用锁定文件。相同构建环境的 ZIP 使用固定时间戳。
-
-本地构建结果、GitHub runner 执行、Release 上传与官方插件库收录是各自的验证步骤。源码/原生文件迁入后也须核对其 Git 跟踪状态，避免缺文件的源码标签。
-
-参考 [官方贡献指南](https://github.com/LingCore/WinShun-plugins/blob/main/CONTRIBUTING.md)。
+第三方对应源码附件清单见 THIRD-PARTY.md 与 tools/dependency-sources.json。运行包哈希、独立构建、GitHub runner、Release 上传及插件库收录分别记录，不能互相替代。本次本地迁移不自动发布标签。

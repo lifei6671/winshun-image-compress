@@ -35,16 +35,16 @@ jobs:
         run: |
           $version = (Get-Content plugin.json -Raw | ConvertFrom-Json).version
           if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Tag must be v$version" }
-      - name: Install locked test dependencies
-        run: python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes --no-deps --no-compile -r requirements-win-x64.lock -t vendor
-      - name: Run regression tests
-        run: python -B -X utf8 -m unittest discover -q
-      - name: Build runtime archive
-        run: python -B -X utf8 tools/build_package.py dist
-      - name: Official package check and isolated smoke test
+      - name: Build native C++ plugin and run CTest
+        run: ./tools/build-native.ps1 -Dependencies "$env:RUNNER_TEMP/winshun-native-deps"
+      - name: Check release safeguards
+        run: python -B -m unittest test_release -q
+      - name: Build native runtime archive
+        run: python -B tools/native-package.py --stage build/native/stage --output dist --dependencies "$env:RUNNER_TEMP/winshun-native-deps"
+      - name: Official store check and native integration smoke in shared Qt layout
         run: |
           $package = Get-ChildItem dist/*.wsplugin | Select-Object -ExpandProperty FullName
-          python -B -X utf8 tools/verify_package.py $package --registry .release-tools
+          python -B -X utf8 tools/verify_package.py $package --registry .release-tools --qt-sdk "$env:RUNNER_TEMP/winshun-native-deps/qt"
       - name: Collect corresponding source materials
         run: python -B -X utf8 tools/fetch_sources.py --output dist/sources
       - name: Archive the exact plugin source commit

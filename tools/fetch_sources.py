@@ -17,21 +17,20 @@ MANIFEST = "sources-manifest.json"
 
 def _inventory():
     data = json.loads(LOCK.read_bytes())
-    wheels = {}
-    for line in (ROOT / "requirements-win-x64.lock").read_text().splitlines():
-        match = re.fullmatch(r"([\w-]+)==(\S+) --hash=sha256:([0-9a-f]{64})", line)
-        if not match:
-            raise ValueError(f"Unsupported wheel lock entry: {line}")
-        name, version, digest = match.groups()
-        wheels[name] = (version, digest)
-    if wheels != {name: (item["version"], item["sha256"]) for name, item in data["wheels"].items()}:
-        raise ValueError("Wheel lock changed. Update the corresponding source inventory.")
+    deps = json.loads((ROOT / "tools/native-deps.lock.json").read_bytes())
+    if deps["heif_dlls"]["sha256"] != data["heif_dll_archive"]["sha256"]:
+        raise ValueError("HEIF runtime origin changed. Update the corresponding source inventory.")
+    headers = deps["heif_headers"]
+    if headers["sha256"] != data["archives"][headers["file"]]["sha256"]:
+        raise ValueError("HEIF source archive differs from the header build lock")
     native = json.loads((ROOT / "tools/native-lock.json").read_bytes())["upstream"]
     if {name: (item[0], item[2]) for name, item in native.items()} != {
         name: (item["version"], item["upstream_sha256"]) for name, item in data["native"].items()
     }:
         raise ValueError("Native lock changed. Update the corresponding source inventory.")
-    used = {name for group in ("wheels", "native") for item in data[group].values() for name in item["source_archives"]}
+    used = {name for item in data["native"].values() for name in item["source_archives"]}
+    used.update(data["heif_dll_archive"]["source_archives"])
+    used.add(data["imagequant_source"])
     archives = data["archives"]
     if used != set(archives) or any(not re.fullmatch(r"[A-Za-z0-9_+][A-Za-z0-9_.+-]*", n) for n in archives):
         raise ValueError("Invalid or unreferenced source archive names")

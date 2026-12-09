@@ -54,11 +54,11 @@ def publish(directory, registry):
     commit=(directory/"SOURCE-COMMIT.txt").read_text(encoding="utf-8-sig").strip()
     if not re.fullmatch(r"[0-9a-f]{40}",commit):
         raise SystemExit("Invalid source commit")
-    notes.write_text(f"""本地智能图片压缩与格式转换，支持拖放与右键操作。版本 {version} 的构建及对应源码见本 Release 附件。需要 Windows x64、CPython 3.14，以及 Win顺 {manifest['minWinShun']} 或更高版本。HEIC 的复杂图层/HDR 会按能力保留原文件或拒绝转换。
+    notes.write_text(f"""本地智能图片压缩与格式转换，支持拖放与右键操作。版本 {version} 的构建及对应源码见本 Release 附件。需要 Windows x64 及提供 Qt 6.12 的 Win顺 {manifest['minWinShun']} 或更高版本。HEIC 的复杂图层/HDR 会按能力保留原文件或拒绝转换。
 
 源码提交为 {commit}。对应源码和第三方源归档附在本 Release 中。构建与限制见仓库 README、RELEASE.md 和 THIRD-PARTY.md。本包按未审核原生插件收录。
 
-Local image compression and conversion with bounded quality checks. Windows x64, CPython 3.14 and WinShun {manifest['minWinShun']} or newer are required. Complex HEIC/HDR sources are preserved or rejected when complete conversion cannot be verified.
+Local image compression and conversion with bounded quality checks. Windows x64 and the Qt 6.12 shared runtime supplied by WinShun {manifest['minWinShun']} or newer are required. Complex HEIC/HDR sources are preserved or rejected when complete conversion cannot be verified.
 """,encoding="utf-8")
     present=subprocess.run(["gh","release","view",tag,"--json","assets,isDraft,isPrerelease"],capture_output=True,text=True)
     if present.returncode:

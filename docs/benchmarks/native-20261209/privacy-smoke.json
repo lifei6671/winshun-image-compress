@@ -1,0 +1,215 @@
+{
+  "schema": 1,
+  "environment": {
+    "python": "3.14.6",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "pillow": "13.0.0",
+    "script_sha256": "98c51c2e38d6769c957d17a3974eba0c6adffa91f9fe5f003052e897b71170ad",
+    "native_sha256": "962a2d0518374c5b5965c76ab7f0fd596ae0d736c2c85d657447a9f9def34f5b",
+    "fixtures": {
+      "font": "msyh.ttc",
+      "font_sha256": "d79c55e68b1131eea0cc1c47be4f572d964f28c682e143db2ad09c1e4cb07a3f",
+      "qr": "qrcode unavailable; QR fixture omitted"
+    },
+    "repeats": 1,
+    "modes": [
+      "jpeg"
+    ],
+    "selected_inputs": [
+      "private-png"
+    ],
+    "measurement": "CLI wall seconds including startup; post-run inspection excluded",
+    "python_baseline_source_sha256": "b36bbf94a34dda435fb8580f13339a5f05a8280737105d4a4be40e8ed38dbc7d",
+    "python_baseline_version": "2.1.1",
+    "python_baseline_modules": {
+      "image_codecs.py": "b953e7f40f1c393858eb35086b3f7536634666f8b88a175c61e278b3d1090a31",
+      "image_engine.py": "b36bbf94a34dda435fb8580f13339a5f05a8280737105d4a4be40e8ed38dbc7d",
+      "image_heif.py": "8ce706817e1665d1911ed4affb263f42fcf4647c38b735b5e4004757f2778bb1",
+      "image_heif_precision.py": "9d4ecd7c55bd7615298349a650a7b08139037efd3465afeece16113fae86790c",
+      "image_inputs.py": "3088ed6f099b34075fca6589427ebe0d4acac93e61761e36ac327141422ae264",
+      "image_output.py": "2807ceb06919ea359a83fe94e16eed1ef059e7f12c73852b5bc24f21ef1b93c4",
+      "image_quality.py": "717ece069c4543828b9784b84efae013b0b92c190c91c4d5aab1ae1bd1c0ef9f",
+      "image_safety.py": "ba30f8de7dac420f17dd58b7df2b84eb88839bd9267f72128625788d7d986f52",
+      "image_strategy.py": "c6b9aa2d18a7db563337b3dfac93f82d7053c9969f4e34fc471e9d847df330e4",
+      "image_tasks.py": "087902104942497280626b61af2e6c3250bf766f9ea565b99271060db864ae1f"
+    },
+    "native_app_sha256": "db2cae1edb457b1bcaf731226c757f85ccf18ac57936bb911d4143f5b8174def"
+  },
+  "inputs": [
+    {
+      "id": "private-png",
+      "private": true,
+      "category": "locally-authorized",
+      "source": "private, local use only",
+      "sha256": "6c766dcf0b5db52a3b3dcaf30879ce6981809c903c722aad1f873a247fbe402d",
+      "info": {
+        "format": "png",
+        "width": 3170,
+        "height": 2000,
+        "frames": 1,
+        "display_width": 3170,
+        "display_height": 2000,
+        "orientation": 1,
+        "mode": "RGB",
+        "bytes": 9189319
+      }
+    }
+  ],
+  "summary": [
+    {
+      "method": "native",
+      "mode": "jpeg",
+      "runs": 1,
+      "success": 1,
+      "failures": 0,
+      "format_or_dimension_mismatch": 0,
+      "retained_original_runs": 0,
+      "wall_p50_s": 1.5201649000009638,
+      "wall_p95_s": 1.5201649000009638,
+      "comparable_input_bytes": 9189319,
+      "comparable_output_bytes": 1181804
+    },
+    {
+      "method": "python",
+      "mode": "jpeg",
+      "runs": 1,
+      "success": 1,
+      "failures": 0,
+      "format_or_dimension_mismatch": 0,
+      "retained_original_runs": 0,
+      "wall_p50_s": 2.26155049999943,
+      "wall_p95_s": 2.26155049999943,
+      "comparable_input_bytes": 9189319,
+      "comparable_output_bytes": 1181912
+    }
+  ],
+  "paired": [
+    {
+      "input_id": "private-png",
+      "mode": "jpeg",
+      "repeat": 0,
+      "same_format_dimensions_mode": true,
+      "native_bytes": 1181804,
+      "python_bytes": 1181912,
+      "both_exact_decoded_pixels": false,
+      "native_retained": false,
+      "python_retained": false
+    }
+  ],
+  "runs": [
+    {
+      "input_id": "private-png",
+      "private": true,
+      "method": "python",
+      "mode": "jpeg",
+      "repeat": 0,
+      "input": {
+        "format": "png",
+        "width": 3170,
+        "height": 2000,
+        "frames": 1,
+        "display_width": 3170,
+        "display_height": 2000,
+        "orientation": 1,
+        "mode": "RGB",
+        "bytes": 9189319
+      },
+      "success": true,
+      "python_engine_sha256": "b36bbf94a34dda435fb8580f13339a5f05a8280737105d4a4be40e8ed38dbc7d",
+      "wall_s": 2.26155049999943,
+      "output": {
+        "format": "jpg",
+        "width": 3170,
+        "height": 2000,
+        "frames": 1,
+        "display_width": 3170,
+        "display_height": 2000,
+        "orientation": 1,
+        "mode": "RGB",
+        "bytes": 1181912
+      },
+      "sha256": "6b8458f77fb6adb915bd10e41605f216ba9306e846528f03f2d970dbad1d0cec",
+      "retained_original_bytes": false,
+      "same_format": false,
+      "same_dimensions": true,
+      "expected_format": "jpg",
+      "expected_output": true,
+      "note": "MozJPEG，质量 90，4:2:0",
+      "metrics": {
+        "attempts": 2,
+        "encode_s": 0.599950899995747,
+        "quality_s": 1.2180983999933233,
+        "score": {
+          "structure": 0.9994926346020755,
+          "detail": 0.9699087117943025,
+          "local_error": 7,
+          "alpha_error": 0,
+          "qr_equal": true,
+          "ssimulacra2": 87.93550739,
+          "ssimulacra2_detail": 86.05537438
+        },
+        "kind": "photo"
+      },
+      "python_api_s": 2.1291982000038843,
+      "pixels_equal": false,
+      "input_unchanged": true
+    },
+    {
+      "input_id": "private-png",
+      "private": true,
+      "method": "native",
+      "mode": "jpeg",
+      "repeat": 0,
+      "input": {
+        "format": "png",
+        "width": 3170,
+        "height": 2000,
+        "frames": 1,
+        "display_width": 3170,
+        "display_height": 2000,
+        "orientation": 1,
+        "mode": "RGB",
+        "bytes": 9189319
+      },
+      "success": true,
+      "native_app_sha256": "db2cae1edb457b1bcaf731226c757f85ccf18ac57936bb911d4143f5b8174def",
+      "wall_s": 1.5201649000009638,
+      "output": {
+        "format": "jpg",
+        "width": 3170,
+        "height": 2000,
+        "frames": 1,
+        "display_width": 3170,
+        "display_height": 2000,
+        "orientation": 1,
+        "mode": "RGB",
+        "bytes": 1181804
+      },
+      "sha256": "585fe26adec59f369f9f1bf01add163b86092fdcc6707859cc5cca17b090f2ad",
+      "retained_original_bytes": false,
+      "same_format": false,
+      "same_dimensions": true,
+      "expected_format": "jpg",
+      "expected_output": true,
+      "note": "MozJPEG，质量 90，420",
+      "metrics": {
+        "attempts": 1,
+        "encode_s": 0.491,
+        "kind": "photo",
+        "quality_s": 0.825,
+        "score": {
+          "alpha_error": 0,
+          "detail": 0.9682984427314942,
+          "local_error": 6.78125,
+          "qr_equal": true,
+          "ssimulacra2": 88.61984365,
+          "ssimulacra2_detail": 86.50123733,
+          "structure": 0.9952668241032284
+        }
+      },
+      "python_api_s": null,
+      "pixels_equal": false,
+      "input_unchanged": true
+    }
+  ]
+}

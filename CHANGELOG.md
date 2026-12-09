@@ -1,5 +1,13 @@
 # 更新记录
 
+## 3.0.0
+
+- 运行引擎与窗口后端迁移至 C++，共享 Win顺 Qt 6.12，移除用户运行时 Python/PySide 依赖。
+- 保留 QML 界面、压缩模式、拖放、右键、同目录安全输出和本地质量验证。
+- 原生接入 libimagequant、MozJPEG、Oxipng、WebP、AVIF、HEIC、TIFF、GIF 及二维码校验。
+- 增加原生格式/容器/颜色验证、Job 取消与超时、并发排他发布和共享宿主测试。
+- Python 历史实现移至 legacy/python，迁移前版本在 archive/python-2.1.2 远端分支保留。
+
 ## 2.1.2
 
 - 整理公开源码、权限说明、最低 Win顺 版本和离线构建流程。

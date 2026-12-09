@@ -1,0 +1,128 @@
+#pragma once
+
+#include "compression.h"
+#include <QAbstractListModel>
+#include <QJsonObject>
+#include <QPointer>
+#include <QQueue>
+#include <QSet>
+#include <QStringList>
+#include <QVariantList>
+#include <QVector>
+#include <memory>
+#include <optional>
+
+class QQmlApplicationEngine;
+class QQuickWindow;
+namespace compress { class NativeTask; }
+
+struct ImageEntry {
+    QString id, path, state = QStringLiteral("待处理"), error;
+    std::optional<compress::Result> result;
+};
+
+class ImageRows final : public QAbstractListModel {
+    Q_OBJECT
+public:
+    enum Roles { RowId = Qt::UserRole + 1, FileName, SourcePath, BeforeSize,
+                 AfterSize, StateText, DetailText, Failed, Finished };
+    explicit ImageRows(QObject *parent = nullptr);
+    int rowCount(const QModelIndex &parent = {}) const override;
+    QVariant data(const QModelIndex &, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    QString append(const QString &path, bool queued);
+    ImageEntry *entry(const QString &id);
+    const ImageEntry *entry(const QString &id) const;
+    const QVector<ImageEntry> &entries() const { return mEntries; }
+    void refresh(const QString &id);
+    void clear();
+private:
+    QVector<ImageEntry> mEntries;
+};
+
+class DesktopController final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QObject* imageModel READ imageModel CONSTANT)
+    Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY settingsChanged)
+    Q_PROPERTY(QString outputFormat READ outputFormat WRITE setOutputFormat NOTIFY settingsChanged)
+    Q_PROPERTY(int quality READ quality WRITE setQuality NOTIFY settingsChanged)
+    Q_PROPERTY(QString outputDir READ outputDir WRITE setOutputDir NOTIFY settingsChanged)
+    Q_PROPERTY(bool autoDrop READ autoDrop WRITE setAutoDrop NOTIFY settingsChanged)
+    Q_PROPERTY(bool dark READ dark NOTIFY appearanceChanged)
+    Q_PROPERTY(QString notice READ notice NOTIFY stateChanged)
+    Q_PROPERTY(int count READ count NOTIFY stateChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)
+    Q_PROPERTY(bool canClose READ canClose NOTIFY stateChanged)
+    Q_PROPERTY(QStringList selectedIds READ selectedIds NOTIFY selectionChanged)
+    Q_PROPERTY(QString summary READ summary NOTIFY stateChanged)
+public:
+    DesktopController(compress::NativeTask *task, const QString &stateDir,
+                      const QString &resourceRoot, QObject *parent = nullptr);
+    ~DesktopController() override;
+    bool load(QString *error = nullptr, bool show = true);
+    void show();
+    void dispose();
+    void applyAppearance(const QJsonObject &appearance);
+    QStringList addPaths(const QStringList &, bool autoStart = false,
+                         const QString &requestedMode = QStringLiteral("current"));
+    QQmlApplicationEngine *qml() const { return mQml.get(); }
+    QQuickWindow *window() const;
+    bool isClosing() const { return mClosing; }
+    QObject *imageModel() { return &mRows; }
+    QString mode() const { return mMode; }
+    QString outputFormat() const;
+    int quality() const { return mQuality; }
+    QString outputDir() const { return mOutput; }
+    bool autoDrop() const { return mAuto; }
+    bool dark() const { return mDark; }
+    QString notice() const { return mNotice; }
+    int count() const { return mRows.rowCount(); }
+    bool busy() const;
+    bool canClose() const;
+    QStringList selectedIds() const { return mSelected; }
+    QString summary() const;
+    compress::Options options(const QString &requestedMode = QStringLiteral("current")) const;
+    void setMode(const QString &);
+    void setOutputFormat(const QString &);
+    void setQuality(int);
+    void setOutputDir(const QString &);
+    void setAutoDrop(bool);
+public slots:
+    void dropUrls(const QVariantList &);
+    void pickFiles();
+    void pickFolder();
+    void pickOutput();
+    void select(const QString &id, bool extend = false);
+    void openFolder();
+    void start();
+    void stop();
+    void clear();
+    void close();
+signals:
+    void settingsChanged();
+    void stateChanged();
+    void appearanceChanged();
+    void selectionChanged();
+    void closed();
+private:
+    struct Work { QString id; compress::Options options; };
+    void setNotice(const QString &);
+    void showDetail();
+    void scheduleNext();
+    void processNext();
+    void complete(const std::optional<compress::Result> &, const QString &error);
+    void finishClose();
+    void caption();
+    QStringList choosePaths(bool folder, const QString &title, const QString &initial = {});
+    QPointer<compress::NativeTask> mTask;
+    QString mStateDir, mResourceRoot;
+    ImageRows mRows;
+    std::unique_ptr<QQmlApplicationEngine> mQml;
+    QPointer<QQuickWindow> mWindow;
+    QQueue<Work> mPending;
+    QString mCurrent, mMode = QStringLiteral("smart"), mFormat = QStringLiteral("auto"), mOutput, mNotice;
+    QStringList mSelected;
+    int mQuality = 80;
+    bool mAuto = true, mDark = true, mClosing = false, mDisposed = false;
+    bool mScheduled = false, mClosedEmitted = false;
+};

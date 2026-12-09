@@ -3,21 +3,19 @@
   "manifest": 1,
   "id": "lifei.image-compress",
   "name": "图片压缩与格式转换",
-  "version": "2.1.2",
+  "version": "3.0.0",
   "description": "本地智能压缩与格式转换，逐张检查画质，保留原图",
   "author": "lifei",
   "license": "GPL-3.0-or-later",
   "runtime": {
     "mode": "resident",
-    "program": "python",
-    "script": "main.py",
+    "program": "WinShunImageCompress.exe",
     "start": "lazy",
     "memoryMB": 2048,
     "timeoutMs": 10000,
-    "env": {
-      "PYTHONDONTWRITEBYTECODE": "1"
-    },
-    "idleExitSec": 0
+    "idleExitSec": 0,
+    "qt": "host",
+    "qtVersion": "6.12"
   },
   "permissions": [
     "ui",

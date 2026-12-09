@@ -1,0 +1,45 @@
+{
+  "qt": [
+    {
+      "file": "6.12.0-0-202609280346qtbase-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+      "url": "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6120/qt6_6120_msvc2022_64/qt.qt6.6120.win64_msvc2022_64/6.12.0-0-202609280346qtbase-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+      "sha256": "219d1b86def3be418e31d704572bc4acc91b2ec373c65595c9fb12b42bf098dc"
+    },
+    {
+      "file": "6.12.0-0-202609280346qtdeclarative-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+      "url": "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6120/qt6_6120_msvc2022_64/qt.qt6.6120.win64_msvc2022_64/6.12.0-0-202609280346qtdeclarative-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+      "sha256": "258146e9972fadbc1162cda31c7d7ed7e627f5022b2a848f2edb84d9c2ce27db"
+    }
+  ],
+  "vcpkg": {
+    "commit": "3687370b4936bd56df2dcb81a710b888ba507c6c",
+    "triplet": "x64-windows-static-md-release",
+    "ports": [
+      "libavif[aom]",
+      "libwebp[libwebpmux]",
+      "tiff[core,jpeg,zip,lzma]",
+      "lcms",
+      "nu-book-zxing-cpp",
+      "giflib",
+      "zlib"
+    ]
+  },
+  "heif_headers": {
+    "file": "libheif-1.23.7.tar.gz",
+    "url": "https://github.com/strukturag/libheif/releases/download/v1.23.7/libheif-1.23.7.tar.gz",
+    "sha256": "f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475"
+  },
+  "heif_dlls": {
+    "file": "pillow_heif-1.9.0-cp314-cp314-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/7c/c8/aa002a6f1d872262c2e53b5ecf6f0b0e511cce9b6b066daeecfccc5f3375/pillow_heif-1.9.0-cp314-cp314-win_amd64.whl",
+    "sha256": "d662256ccc7648909d6240b7b399c9f3e64cb44bc717045cbd39114577299e36"
+  },
+  "heif_runtime": {
+    "libde265-0-e5ea0237bf93c75d8d0228449f8b0782.dll": "abf411b637879382e6b4d0eac94f9c6a1ffeee93d5152da09c024eb67c62d483",
+    "libgcc_s_seh-1-de983350ec3b4d248a1f7a9f96589247.dll": "81a65b52fb0cf249693cdba6d8e2e9f719fb9fa4e137af2af046c469ab482feb",
+    "libheif-4b43c3b67a78628d49f433321cfa382f.dll": "cef9b5f0296580bee510af069af5e1a259f3f8ab776077937ba49cfb1da0ae58",
+    "libstdc++-6-5a48b730593dccfc96ec866a41503db3.dll": "f15687ae71caa8fd661b0f71d71f3fa967f9e25dc003f00b46d5a6d0d630cf70",
+    "libwinpthread-1-7db0c711c6dcbaf849b4d2cc41148b98.dll": "7db0c711c6dcbaf849b4d2cc41148b983fe523b58c9831f600e7490f29129a59",
+    "libx265-217-2e0e7b68fcae2b35c80284fe8b149b78.dll": "10aae2c4508b9277e0b3f06696759ce981af35c5ce0bbbc8692d70c78226c1bc"
+  }
+}
