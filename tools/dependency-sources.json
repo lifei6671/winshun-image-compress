@@ -1,0 +1,219 @@
+{
+  "wheels": {
+    "Pillow": {
+      "version": "13.0.0",
+      "sha256": "f7cbb7a64e7ec664775195e4f81923bc8a93d9451b963f844e59118f63147a7a",
+      "source_archives": []
+    },
+    "imagequant": {
+      "version": "1.1.6",
+      "sha256": "5f807a1eecbe65e2e209102cf9115df40968fa15ac6bf3230d0ae4371fee51af",
+      "source_archives": [
+        "imagequant-1.1.6.tar.gz"
+      ]
+    },
+    "pillow-heif": {
+      "version": "1.9.0",
+      "sha256": "d662256ccc7648909d6240b7b399c9f3e64cb44bc717045cbd39114577299e36",
+      "source_archives": [
+        "pillow_heif-1.9.0.tar.gz",
+        "libheif-1.23.7.tar.gz",
+        "mingw-w64-x265-4.3-1.src.tar.zst",
+        "mingw-w64-libde265-1.1.3-1.src.tar.zst",
+        "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+        "mingw-w64-winpthreads-14.0.0.r598.ge3d18511f-1.src.tar.zst"
+      ]
+    },
+    "cffi": {
+      "version": "2.1.1",
+      "sha256": "3222ba5d678f80a030e6afbcc33dc1ae5cb45facabb61cee2c7016b8432fde48",
+      "source_archives": []
+    },
+    "pycparser": {
+      "version": "3.12",
+      "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+      "source_archives": []
+    },
+    "PySide6-Essentials": {
+      "version": "6.12.1",
+      "sha256": "b5b31abbf2d5c64e8b756d81b198744ef62b0a3c47f0e33ca87523fdd369a9ea",
+      "source_archives": [
+        "pyside-setup-everywhere-src-6.12.1.tar.xz",
+        "qt-everywhere-src-6.12.1.tar.xz"
+      ]
+    },
+    "shiboken6": {
+      "version": "6.12.1",
+      "sha256": "2f1946526681a6b18c5cb9bc3dd40c30d1eb1e074d5ae092ab05ecdd9b50b8ff",
+      "source_archives": [
+        "pyside-setup-everywhere-src-6.12.1.tar.xz"
+      ]
+    },
+    "zxing-cpp": {
+      "version": "3.2.1",
+      "sha256": "fd7612b5839978ce631f22db44e51c083819a57399a6ed17d26a2d7ed661f3b7",
+      "source_archives": []
+    }
+  },
+  "native": {
+    "oxipng": {
+      "version": "10.2.1",
+      "upstream_sha256": "7e940f83ee46874b73f53031f96a15834cb70b220af27391fb06fe7b4dd798e1",
+      "source_archives": []
+    },
+    "mozjpeg": {
+      "version": "4.1.5",
+      "upstream_sha256": "9fcbb7171f6ac383f5b391175d6fb3acde5e64c4c4727274eade84ed0998fcc1",
+      "source_archives": []
+    },
+    "ssimulacra2": {
+      "version": "libjxl 0.13.0",
+      "upstream_sha256": "e394519c05ea9e5b83947f89b40afbf1ea7c631a608406c5de945a4c5bdcdcb7",
+      "source_archives": []
+    },
+    "gifsicle": {
+      "version": "1.96.4",
+      "upstream_sha256": "f37cb6ab46981ef8fcdf2bdff7ccc6d911954edcb830b47a40624f7c6d9b5940",
+      "source_archives": [
+        "gifsicle_bin-1.96.4.tar.gz"
+      ]
+    },
+    "jpegtran": {
+      "version": "3.2.1",
+      "upstream_sha256": "1f05bc3ed1585e6b12a8b0c24c8c5f07b1f6d90d01b4b709b331bedc9d6e5838",
+      "source_archives": []
+    }
+  },
+  "archives": {
+    "imagequant-1.1.6.tar.gz": {
+      "bytes": 65579,
+      "sha256": "ecd3dd47df52f82e68ebda3489bb2fa33b54898b272dc154da3d8cda26cbd5c4",
+      "urls": [
+        "https://files.pythonhosted.org/packages/89/a4/e5e9474cb5d905fd52cf5b1eab08d7771cbf1e08d8cad8e23e9a97e313f9/imagequant-1.1.6.tar.gz"
+      ],
+      "repository_file": "third_party/sources/imagequant-1.1.6.tar.gz"
+    },
+    "gifsicle_bin-1.96.4.tar.gz": {
+      "bytes": 491621,
+      "sha256": "0d08c00f887129efc93de83a8c9a20c346ed48dcf0aae1987aa19427e21eae8c",
+      "urls": [
+        "https://files.pythonhosted.org/packages/76/c3/8a0c9785807d17881dd009c7cfca663c43083ae3977c76f6e6cf5ede1bbf/gifsicle_bin-1.96.4.tar.gz"
+      ],
+      "repository_file": "third_party/sources/gifsicle_bin-1.96.4.tar.gz"
+    },
+    "qt-everywhere-src-6.12.1.tar.xz": {
+      "bytes": 444372928,
+      "sha256": "cedb7a6dd4aec5d1c9d03df46028a523c9a274869528a6f3041667f47d14966f",
+      "urls": [
+        "https://download.qt.io/official_releases/qt/6.12/6.12.1/single/qt-everywhere-src-6.12.1.tar.xz",
+        "https://mirrors.tuna.tsinghua.edu.cn/qt/archive/qt/6.12/6.12.1/single/qt-everywhere-src-6.12.1.tar.xz"
+      ]
+    },
+    "pyside-setup-everywhere-src-6.12.1.tar.xz": {
+      "bytes": 18260624,
+      "sha256": "0aa1cc6fccad1a3d326c01a793597d2c7cc9c81a9da2c2dd37e5d0bab04f2300",
+      "urls": [
+        "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.1-src/pyside-setup-everywhere-src-6.12.1.tar.xz",
+        "https://mirrors.tuna.tsinghua.edu.cn/qt/official_releases/QtForPython/pyside6/PySide6-6.12.1-src/pyside-setup-everywhere-src-6.12.1.tar.xz"
+      ]
+    },
+    "pillow_heif-1.9.0.tar.gz": {
+      "bytes": 26898272,
+      "sha256": "95bb67c96086d22fbbc177519ba1d78342644b7afd028bcd86a525413f009f21",
+      "urls": [
+        "https://codeload.github.com/bigcat88/pillow_heif/tar.gz/refs/tags/v1.9.0"
+      ]
+    },
+    "libheif-1.23.7.tar.gz": {
+      "bytes": 2439383,
+      "sha256": "f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475",
+      "urls": [
+        "https://github.com/strukturag/libheif/releases/download/v1.23.7/libheif-1.23.7.tar.gz"
+      ]
+    },
+    "mingw-w64-x265-4.3-1.src.tar.zst": {
+      "bytes": 2035612,
+      "sha256": "f2f94e2dd88cd9ce917bd68eb6cb3f41e15d63d56efbfa386416800efa3eae10",
+      "urls": [
+        "https://repo.msys2.org/mingw/sources/mingw-w64-x265-4.3-1.src.tar.zst",
+        "https://mirrors.tuna.tsinghua.edu.cn/msys2/mingw/sources/mingw-w64-x265-4.3-1.src.tar.zst"
+      ]
+    },
+    "mingw-w64-libde265-1.1.3-1.src.tar.zst": {
+      "bytes": 322826,
+      "sha256": "53afb489bf59cc6f31630cee418179394d4047d5a60be1315db523a1a357b162",
+      "urls": [
+        "https://repo.msys2.org/mingw/sources/mingw-w64-libde265-1.1.3-1.src.tar.zst",
+        "https://mirrors.tuna.tsinghua.edu.cn/msys2/mingw/sources/mingw-w64-libde265-1.1.3-1.src.tar.zst"
+      ]
+    },
+    "mingw-w64-gcc-16.2.0-7.src.tar.zst": {
+      "bytes": 107231432,
+      "sha256": "bdd1b2cd820cd67d38b42a174180bdd589b80b97af1a8b042d6c4da9176bac93",
+      "urls": [
+        "https://repo.msys2.org/mingw/sources/mingw-w64-gcc-16.2.0-7.src.tar.zst",
+        "https://mirrors.tuna.tsinghua.edu.cn/msys2/mingw/sources/mingw-w64-gcc-16.2.0-7.src.tar.zst"
+      ]
+    },
+    "mingw-w64-winpthreads-14.0.0.r598.ge3d18511f-1.src.tar.zst": {
+      "bytes": 59897216,
+      "sha256": "1da3dad4f6916d0c23e8fe76c38ed79946fb32078f94047c0475229b8112a1db",
+      "urls": [
+        "https://repo.msys2.org/mingw/sources/mingw-w64-winpthreads-14.0.0.r598.ge3d18511f-1.src.tar.zst",
+        "https://mirrors.tuna.tsinghua.edu.cn/msys2/mingw/sources/mingw-w64-winpthreads-14.0.0.r598.ge3d18511f-1.src.tar.zst"
+      ]
+    }
+  },
+  "msys2_provenance": {
+    "mingw-w64-x265-4.3-1.src.tar.zst": {
+      "pkgbuild_sha256": "fe843669fb3a7bebf6ab0ede3a360e23226c42d727a5b52062469fe66411ce41",
+      "binary_packages": [
+        {
+          "url": "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-x265-4.3-1-any.pkg.tar.zst",
+          "sha256": "bf952eec0a847a2dc10bbbe6d029d8a898e473c1ddb6842f11d789449863e40a",
+          "dll": "libx265-217.dll",
+          "pe_text_sha256": "15be5c001f6cf4f4de3fedcc08b32039f30ce2f18358cde9cf9fe934cfaa8c98"
+        }
+      ]
+    },
+    "mingw-w64-libde265-1.1.3-1.src.tar.zst": {
+      "pkgbuild_sha256": "c6ce4da2f67ab13650fca6f7279b909557740912b385f9ad8c17dc120f8b047e",
+      "binary_packages": [
+        {
+          "url": "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libde265-1.1.3-1-any.pkg.tar.zst",
+          "sha256": "d54005ba76e5bcc737f7cf2f061027b886d6a8593da5d17992129df0d3ad9dab",
+          "dll": "libde265-0.dll",
+          "pe_text_sha256": "d8e7396959f2c52c72705bc1a091c3089bb22f09da6c241fab5e917133633714"
+        }
+      ]
+    },
+    "mingw-w64-gcc-16.2.0-7.src.tar.zst": {
+      "pkgbuild_sha256": "85344424bac9cbfb1da110d4c75989a69ff1a773d150b8ac8f339a9f2c41d0cc",
+      "binary_packages": [
+        {
+          "url": "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst",
+          "sha256": "6d1311b397ba33be542fd46bae3de60338bfd967e95e221847f01269e98983b8",
+          "dll": "libgcc_s_seh-1.dll",
+          "pe_text_sha256": "b2b52a47320e3e1fc86a628e1d4ee75acb7c6d2280047da6d10726c6c7410d9c"
+        },
+        {
+          "url": "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libstdc%2B%2B-16.2.0-7-any.pkg.tar.zst",
+          "sha256": "578db695632bdb5bafd716958c4caa62560f3de2633680b258ae6f684201276d",
+          "dll": "libstdc++-6.dll",
+          "pe_text_sha256": "148f2b622be020313231a6d8d7cac3497e108a71dcbbe5a10ef683a2155dde7c"
+        }
+      ]
+    },
+    "mingw-w64-winpthreads-14.0.0.r598.ge3d18511f-1.src.tar.zst": {
+      "pkgbuild_sha256": "b533e6c7a634ceb574ad3e8db356bb9dbf63bb0d59e944f880be1d640c644c61",
+      "binary_packages": [
+        {
+          "url": "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libwinpthread-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+          "sha256": "942a62a3ecafbb4f5a80016685a0e3002a8de903012eed49c213e4f5b693668a",
+          "dll": "libwinpthread-1.dll",
+          "pe_text_sha256": "f5b70dd8554043932f2bd01959430765e3a5557450c92848cf4b12928a66b4f1"
+        }
+      ]
+    }
+  }
+}

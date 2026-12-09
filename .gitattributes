@@ -1,0 +1,12 @@
+# Release archives and upstream SHA-256 locks depend on exact checkout bytes.
+# Preserve both source and vendor notices across Windows and CI.
+* -text
+*.dll binary
+*.exe binary
+*.png binary
+*.ico binary
+*.gz binary
+*.xz binary
+*.zst binary
+*.zip binary
+*.whl binary

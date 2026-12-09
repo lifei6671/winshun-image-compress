@@ -1,0 +1,55 @@
+{
+  "upstream": {
+    "oxipng": [
+      "10.2.1",
+      "https://github.com/oxipng/oxipng/releases/download/v10.2.1/oxipng-10.2.1-x86_64-pc-windows-msvc.zip",
+      "7e940f83ee46874b73f53031f96a15834cb70b220af27391fb06fe7b4dd798e1"
+    ],
+    "mozjpeg": [
+      "4.1.5",
+      "https://codeload.github.com/mozilla/mozjpeg/tar.gz/refs/tags/v4.1.5",
+      "9fcbb7171f6ac383f5b391175d6fb3acde5e64c4c4727274eade84ed0998fcc1"
+    ],
+    "ssimulacra2": [
+      "libjxl 0.13.0",
+      "https://github.com/libjxl/libjxl/releases/download/v0.13.0/jxl-x64-windows-static.zip",
+      "e394519c05ea9e5b83947f89b40afbf1ea7c631a608406c5de945a4c5bdcdcb7"
+    ],
+    "gifsicle": [
+      "1.96.4",
+      "https://files.pythonhosted.org/packages/7c/ca/d9b8bac10c623baa2de0f8d7d22a210a8bea705b085bdd07ab016ce4300e/gifsicle_bin-1.96.4-py3-none-win_amd64.whl",
+      "f37cb6ab46981ef8fcdf2bdff7ccc6d911954edcb830b47a40624f7c6d9b5940"
+    ],
+    "jpegtran": [
+      "3.2.1",
+      "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1-vc-x64.exe",
+      "1f05bc3ed1585e6b12a8b0c24c8c5f07b1f6d90d01b4b709b331bedc9d6e5838"
+    ]
+  },
+  "files": {
+    "bin/gifsicle/gifsicle.exe": "0ee5b6c1fc9bf8e7390e4f9a36ae32b352c28603b850750bc12556c10960c959",
+    "bin/gifsicle/LICENSE": "189b1af95d661151e054cea10c91b3d754e4de4d3fecfb074c1fb29476f7167b",
+    "bin/jpeg62.dll": "6326d1a0844734168f424a9f3b6c725e76bc3c62cc4d30d83b263ad77901449d",
+    "bin/jpegtran.exe": "4bd1321b6e2ef555af4ec12cf13f753cbc68c8fb55e6e4c684a05243d9cb2365",
+    "bin/LICENSE.md": "cff8701dc999e39b5044ece8f22ed65b3a10d6a8dbddca8ffb802d24580181db",
+    "bin/mozjpeg/cjpeg.exe": "bd22c930fe596fa9d78eaa85a3e6d77c42bedd5a6d540d687ec52f87479f992a",
+    "bin/mozjpeg/LICENSE.md": "60c756742db3ad1913304e8b13f0e86e22e51adb50cc0b3333c163f7e45ceec1",
+    "bin/mozjpeg/README.ijg": "4b7b9f8c03bb8d60270dfd12684e70ab21e4abfd27e73905cd1a7c4cae6f5cdb",
+    "bin/oxipng/LICENSE.txt": "1bc9688d785fa50345f803824ddde000bdabedda9d1803dc41a1fedd81f784fc",
+    "bin/oxipng/oxipng.exe": "35ae3980ab831af64f4aecc98f69b81bfa146fa750a61d17ebbb12520128cbc8",
+    "bin/README.ijg": "db16a04128171879c60708d171b88d97345a2dd20f9bfc173680a4497c73f704",
+    "bin/ssimulacra2/licenses/LICENSE.brotli": "60ae0f13e76cc2eaaa108677eefa4ce16b647f6bbe8cf0a1ac9429d82eca7248",
+    "bin/ssimulacra2/licenses/LICENSE.giflib": "0c9b7990ecdca88b676db232c226548ac408b279f550d424d996f0d83591dd8e",
+    "bin/ssimulacra2/licenses/LICENSE.highway": "5ad8c213095c573921d7388edf93f6a9f54490b8ebf3b165ae8ef1947cf70846",
+    "bin/ssimulacra2/licenses/LICENSE.libjpeg-turbo": "2189dc45a8fe96204069f8124caa53a148dfdc193f50f584c6ca7849a6072872",
+    "bin/ssimulacra2/licenses/LICENSE.libjxl": "2c783d8d5d952bd0726292e56ad1f3f247f370667809497a8020b8c2915ba470",
+    "bin/ssimulacra2/licenses/LICENSE.libpng": "16d9daaafbf63a31a5bdc91d4600972548fef5aaa1244202393288dbd079c49a",
+    "bin/ssimulacra2/licenses/LICENSE.libwebp": "050b5ba2c8eb0bd3b996e12ef79312a1c62237f2de1b3c609843f00bb74744f3",
+    "bin/ssimulacra2/licenses/LICENSE.sjpeg": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5",
+    "bin/ssimulacra2/licenses/LICENSE.skcms": "5fad7f1a5143034fc76c976e9d34694663764808df7b777943048674a4c87ff1",
+    "bin/ssimulacra2/licenses/LICENSE.zlib": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243",
+    "bin/ssimulacra2/ssimulacra2.exe": "6992794debd26006dfd38b5a1d55e8b540da445d56113ad377b6443f7c97db20",
+    "third_party/sources/gifsicle_bin-1.96.4.tar.gz": "0d08c00f887129efc93de83a8c9a20c346ed48dcf0aae1987aa19427e21eae8c",
+    "third_party/sources/imagequant-1.1.6.tar.gz": "ecd3dd47df52f82e68ebda3489bb2fa33b54898b272dc154da3d8cda26cbd5c4"
+  }
+}

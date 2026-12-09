@@ -1,0 +1,76 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LingCore/WinShun-plugins/main/schema/plugin.schema.json",
+  "manifest": 1,
+  "id": "lifei.image-compress",
+  "name": "图片压缩与格式转换",
+  "version": "2.1.2",
+  "description": "本地智能压缩与格式转换，逐张检查画质，保留原图",
+  "author": "lifei",
+  "license": "GPL-3.0-or-later",
+  "runtime": {
+    "mode": "resident",
+    "program": "python",
+    "script": "main.py",
+    "start": "lazy",
+    "memoryMB": 2048,
+    "timeoutMs": 10000,
+    "env": {
+      "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "idleExitSec": 0
+  },
+  "permissions": [
+    "ui",
+    "files:read",
+    "files:write",
+    "processes",
+    "winshun:open"
+  ],
+  "settingsWindow": true,
+  "commands": [
+    {
+      "id": "main",
+      "keyword": [
+        "img",
+        "图片压缩",
+        "image-compress"
+      ],
+      "title": "图片压缩与格式转换",
+      "hint": "打开工具，或输入图片路径",
+      "actions": [
+        {
+          "id": "open",
+          "title": "打开工具",
+          "key": "Enter"
+        }
+      ],
+      "triggers": [
+        {
+          "files": {
+            "kind": "file",
+            "extensions": [
+              "png",
+              "jpg",
+              "jpeg",
+              "jfif",
+              "webp",
+              "avif",
+              "heic",
+              "heif",
+              "bmp",
+              "tif",
+              "tiff",
+              "gif",
+              "ico"
+            ],
+            "max": 200,
+            "title": "图片压缩与格式转换…"
+          }
+        }
+      ]
+    }
+  ],
+  "icon": "assets/image-compress-v2.ico",
+  "minWinShun": "0.23.0",
+  "homepage": "https://github.com/lifei6671/winshun-image-compress"
+}

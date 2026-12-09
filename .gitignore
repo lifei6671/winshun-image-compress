@@ -221,3 +221,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# WinShun local runtime and generated measurements
+/vendor/
+/wheelhouse/
+/.release-tools/
+/sources-cache/
+/*.wsplugin
+/benchmarks/samples.json
+/benchmarks/samples/
+/benchmarks/results/
+/benchmarks/.cache/
