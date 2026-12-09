@@ -41,7 +41,7 @@ if (!$QtRoot) {
 Run $python $prepare
 $vcpkg = Join-Path $Dependencies 'vcpkg'
 if (!(Test-Path "$vcpkg/.git")) {
-  Run git @('init', '--quiet', $vcpkg)
+  Run git @('init', '--object-format=sha1', '--quiet', $vcpkg)
   Run git @('-C', $vcpkg, 'fetch', '--depth=1', 'https://github.com/microsoft/vcpkg.git', $lock.vcpkg.commit)
   Run git @('-C', $vcpkg, 'checkout', '--detach', 'FETCH_HEAD')
 }

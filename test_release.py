@@ -151,8 +151,21 @@ class ReleaseTests(unittest.TestCase):
             return subprocess.CompletedProcess(args,0,"")
         def output(args,**kwargs):
             return release.REGISTRY_COMMIT if args[0]=="git" else '{"id":"lifei.image-compress"}'
-        with patch.object(release.subprocess,"check_output",side_effect=output), patch.object(release.subprocess,"run",side_effect=gh), patch.dict(os.environ,{"GITHUB_STEP_SUMMARY":""}):
-            release.publish(self.dist,self.root)
-        self.assertEqual(len(published),1)
+        for length in (40,64):
+            with self.subTest(commit_length=length):
+                (self.dist/"SOURCE-COMMIT.txt").write_text("a"*length,encoding="utf8")
+                with patch.object(release.subprocess,"check_output",side_effect=output), patch.object(release.subprocess,"run",side_effect=gh), patch.dict(os.environ,{"GITHUB_STEP_SUMMARY":""}):
+                    release.publish(self.dist,self.root)
+        self.assertEqual(len(published),2)
         self.assertIn("dependency-source.tar.gz",uploaded)
         self.assertIn("SHA256SUMS.txt",uploaded)
+
+    def test_malformed_commit_identity_never_reaches_remote_mutation(self):
+        self.inputs()
+        for identity in ("a"*39,"a"*41,"a"*63,"a"*65,"g"*64):
+            with self.subTest(identity=identity):
+                (self.dist/"SOURCE-COMMIT.txt").write_text(identity,encoding="utf8")
+                with patch.object(release.subprocess,"check_output",return_value=release.REGISTRY_COMMIT), patch.object(release.subprocess,"run") as run:
+                    with self.assertRaisesRegex(SystemExit,"Invalid source commit"):
+                        release.publish(self.dist,self.root)
+                    run.assert_not_called()

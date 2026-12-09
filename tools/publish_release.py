@@ -60,7 +60,7 @@ def publish(directory, registry):
     attachments.append(sums)
     notes=directory/"release-notes.md"
     commit=(directory/"SOURCE-COMMIT.txt").read_text(encoding="utf-8-sig").strip()
-    if not re.fullmatch(r"[0-9a-f]{40}",commit):
+    if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})",commit):
         raise SystemExit("Invalid source commit")
     notes.write_text(f"""本地智能图片压缩与格式转换，支持拖放与右键操作。版本 {version} 的构建及对应源码见本 Release 附件。Windows x64 的独立绿色版解压后运行 ImageCompress.exe，无需 Win顺或 Python；插件版需要提供 Qt 6.12 的 Win顺 {manifest['minWinShun']} 或更高版本。HEIC 的复杂图层/HDR 会按能力保留原文件或拒绝转换。
 
