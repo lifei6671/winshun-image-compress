@@ -36,14 +36,18 @@ def fetch(cache, record):
     return path
 
 
-def qt_sdk(cache):
+def qt_sdk(cache, cmake=None):
     qt = cache/"qt"
     qt.mkdir(exist_ok=True)
     for record in LOCK["qt"]:
         archive = fetch(cache, record)
         stamp = qt/(".extracted-" + record["sha256"])
         if not stamp.is_file():
-            subprocess.run(["tar.exe", "-xf", str(archive), "-C", str(qt)], check=True)
+            extractor = cmake or shutil.which("cmake")
+            if not extractor:
+                raise ValueError("Qt SDK extraction requires CMake; use build-native.ps1 or pass --cmake")
+            # Windows Server 2022's system tar lacks the SDK's 7z/LZMA codec.
+            subprocess.run([str(extractor), "-E", "tar", "xf", str(archive)], cwd=qt, check=True)
             stamp.touch()
 
 
@@ -67,10 +71,10 @@ def c_sources(archive, prefix, output, suffixes):
                 write_changed(output/name, src.extractfile(entry).read())
 
 
-def prepare(cache, with_qt=False):
+def prepare(cache, with_qt=False, cmake=None):
     cache.mkdir(parents=True, exist_ok=True)
     if with_qt:
-        qt_sdk(cache)
+        qt_sdk(cache, cmake)
     deps = cache/"native-deps"
     quant_rel = "third_party/sources/imagequant-1.1.6.tar.gz"
     native = json.loads((ROOT/"tools/native-lock.json").read_bytes())["files"]
@@ -117,5 +121,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cache", type=Path)
     parser.add_argument("--qt", action="store_true")
+    parser.add_argument("--cmake", type=Path, help="CMake executable used to extract the Qt SDK")
     args = parser.parse_args()
-    prepare(args.cache.resolve(), args.qt)
+    prepare(args.cache.resolve(), args.qt, args.cmake)

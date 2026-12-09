@@ -36,7 +36,7 @@ $python = (Get-Command python.exe).Source
 $prepare = @('-B', (Join-Path $PSScriptRoot 'prepare-native.py'), $Dependencies)
 if (!$QtRoot) {
   $QtRoot = Join-Path $Dependencies 'qt'
-  $prepare += '--qt'
+  $prepare += @('--qt', '--cmake', $cmake)
 }
 Run $python $prepare
 $vcpkg = Join-Path $Dependencies 'vcpkg'
