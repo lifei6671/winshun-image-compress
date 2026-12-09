@@ -35,7 +35,7 @@ git tag v3.1.1
 git push origin v3.1.1
 ```
 
-标签构建通过后，工作流先创建草稿，上传运行包、精确 Git 源码归档、SOURCE-COMMIT.txt、依赖源码及 SHA256SUMS.txt，然后转为正式 Release。已有同名附件必须与本地哈希相同，内容不同时停止并要求升版本。
+标签构建通过后，工作流先创建草稿，上传插件包、绿色版、精确 Git 源码归档、第三方源码合集、SOURCE-COMMIT.txt 和 SHA256SUMS.txt，共六件附件，然后转为正式 Release。已有同名附件必须与本地哈希相同，内容不同时停止并要求升版本。
 
 官方条目可以从真实附件生成：
 
@@ -57,4 +57,4 @@ python -B tools/verify_portable.py dist/ImageCompress-3.1.1-windows-x64-portable
 python -B tools/portable-sources.py --output dist/portable-sources
 ```
 
-`portable-sources` 包含与实际 Qt SDK 提交匹配的 Qtbase/Qtdeclarative 源码及独立清单。发布工具同时验证两种运行包、核心依赖源码与 Qt 源码；缺一即在任何上传前停止。两种 ZIP 与全部源码附件参与不可覆盖的哈希校验。CI 产物和正式 Release 均保留插件版。没有用户发布指令时只进行本地构建和验收。
+`portable-sources` 包含与实际 Qt SDK 提交匹配的 Qtbase/Qtdeclarative 源码及独立清单。发布工具同时验证两种运行包、核心依赖源码与 Qt 源码；缺一即在任何上传前停止。校验后将 `sources/`、`portable-sources/` 中的原始归档及清单合并为 `image.compress-版本-third-party-sources.zip`，不再逐个上传第三方源码附件。合集按固定顺序和时间戳流式生成，保留目录结构和包内 SHA256SUMS.txt；已压缩的源码归档使用 ZIP 存储模式。Release 外层的 SHA256SUMS.txt 只列实际独立附件。两种运行包、插件源码和第三方源码合集参与不可覆盖的哈希校验。CI 产物和正式 Release 均保留插件版。没有用户发布指令时只进行本地构建和验收。

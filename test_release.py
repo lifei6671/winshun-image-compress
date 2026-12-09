@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 from tools import publish_release as release
 
@@ -147,7 +148,7 @@ class ReleaseTests(unittest.TestCase):
                 published.append(args)
                 self.assertIn("ImageCompress-3.1.1-windows-x64-portable.zip",uploaded)
                 self.assertIn("image.compress-3.1.1.wsplugin",uploaded)
-                self.assertIn("qt-source.tar.xz",uploaded)
+                self.assertIn("image.compress-3.1.1-third-party-sources.zip",uploaded)
             return subprocess.CompletedProcess(args,0,"")
         def output(args,**kwargs):
             return release.REGISTRY_COMMIT if args[0]=="git" else '{"id":"image.compress"}'
@@ -157,8 +158,51 @@ class ReleaseTests(unittest.TestCase):
                 with patch.object(release.subprocess,"check_output",side_effect=output), patch.object(release.subprocess,"run",side_effect=gh), patch.dict(os.environ,{"GITHUB_STEP_SUMMARY":""}):
                     release.publish(self.dist,self.root)
         self.assertEqual(len(published),2)
-        self.assertIn("dependency-source.tar.gz",uploaded)
+        self.assertNotIn("dependency-source.tar.gz",uploaded)
+        self.assertNotIn("qt-source.tar.xz",uploaded)
         self.assertIn("SHA256SUMS.txt",uploaded)
+        self.assertEqual(set(uploaded),{"image.compress-3.1.1.wsplugin",
+                         "ImageCompress-3.1.1-windows-x64-portable.zip",
+                         "image.compress-3.1.1-source.zip","SOURCE-COMMIT.txt",
+                         "image.compress-3.1.1-third-party-sources.zip","SHA256SUMS.txt"})
+        sums=(self.dist/"SHA256SUMS.txt").read_text(encoding="utf8")
+        self.assertEqual(len(sums.splitlines()),5)
+        self.assertNotIn("dependency-source.tar.gz",sums)
+
+    def test_source_bundle_preserves_archives_and_relative_checksums(self):
+        self.inputs()
+        # Identical basenames in the two source groups must remain distinct.
+        (self.dist/"portable-sources"/"dependency-source.tar.gz").write_bytes(b"different Qt source")
+        path=release.bundle_sources(self.dist,"third-party-sources.zip")
+        with zipfile.ZipFile(path) as archive:
+            expected={"sources/dependency-source.tar.gz":b"corresponding sources",
+                      "portable-sources/dependency-source.tar.gz":b"different Qt source",
+                      "portable-sources/qt-source.tar.xz":b"Qt sources"}
+            self.assertEqual(set(archive.namelist()),set(expected)|{"SHA256SUMS.txt"})
+            sums=archive.read("SHA256SUMS.txt").decode().splitlines()
+            self.assertEqual(len(sums),len(expected))
+            for name,data in expected.items():
+                self.assertEqual(archive.read(name),data)
+                self.assertIn(f"{release.hashlib.sha256(data).hexdigest()}  {name}",sums)
+
+    def test_source_bundle_is_reproducible_and_never_replaces_different_bytes(self):
+        self.inputs()
+        path=release.bundle_sources(self.dist,"third-party-sources.zip")
+        before=path.read_bytes()
+        os.utime(self.dist/"sources"/"dependency-source.tar.gz",(1700000000,1700000000))
+        self.assertEqual(release.bundle_sources(self.dist,path.name).read_bytes(),before)
+        (self.dist/"sources"/"dependency-source.tar.gz").write_bytes(b"modified source")
+        with self.assertRaisesRegex(FileExistsError,"differs"):
+            release.bundle_sources(self.dist,path.name)
+        self.assertEqual(path.read_bytes(),before)
+
+    def test_empty_source_group_stops_before_remote_changes(self):
+        self.inputs()
+        (self.dist/"portable-sources"/"qt-source.tar.xz").unlink()
+        with patch.object(release.subprocess,"check_output",return_value=release.REGISTRY_COMMIT), patch.object(release.subprocess,"run") as run:
+            with self.assertRaisesRegex(SystemExit,"Missing corresponding"):
+                release.publish(self.dist,self.root)
+            run.assert_not_called()
 
     def test_malformed_commit_identity_never_reaches_remote_mutation(self):
         self.inputs()

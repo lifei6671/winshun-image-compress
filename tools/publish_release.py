@@ -5,9 +5,11 @@ import json
 import os
 import re
 import runpy
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
+import zipfile
 
 REGISTRY_COMMIT = "d6d9d44d6bb0dbf3f510930a2b8b8f731529d325"
 
@@ -22,6 +24,43 @@ def sha(path):
 def verify_portable_sources(directory):
     api = runpy.run_path(str(Path(__file__).with_name("portable-sources.py")))
     api["verify_sources"](directory)
+
+
+def bundle_sources(directory, name):
+    """Keep verified upstream archives intact in one reproducible, streamed ZIP."""
+    files = []
+    for folder in ("sources", "portable-sources"):
+        contents = sorted((directory / folder).iterdir())
+        if not contents or any(not path.is_file() for path in contents):
+            raise SystemExit("Missing corresponding dependency sources")
+        files.extend(contents)
+    target = directory / name
+    checksums = "".join(f"{sha(path)}  {path.relative_to(directory).as_posix()}\n" for path in files)
+
+    def info(name):
+        item = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
+        item.create_system = 0
+        item.external_attr = 0o100644 << 16
+        return item
+
+    with tempfile.TemporaryDirectory(dir=directory) as temp:
+        pending = Path(temp) / name
+        # Source tarballs are already compressed; storing avoids wasted CPU.
+        with zipfile.ZipFile(pending, "w", compression=zipfile.ZIP_STORED) as archive:
+            for path in files:
+                item = info(path.relative_to(directory).as_posix())
+                item.file_size = path.stat().st_size
+                with path.open("rb") as source, archive.open(item, "w") as output:
+                    shutil.copyfileobj(source, output, 1024 * 1024)
+            archive.writestr(info("SHA256SUMS.txt"), checksums.encode("utf-8"))
+        if target.exists():
+            if sha(target) != sha(pending):
+                raise FileExistsError("Corresponding source bundle differs: " + str(target))
+        elif os.name == "nt":
+            pending.rename(target)
+        else:
+            os.link(pending, target)
+    return target
 
 
 def publish(directory, registry):
@@ -48,10 +87,8 @@ def publish(directory, registry):
         from fetch_sources import verify_sources
     verify_sources(directory/"sources")
     verify_portable_sources(directory/"portable-sources")
-    source_files=sorted((directory/"sources").glob("*")) + sorted((directory/"portable-sources").glob("*"))
-    if not source_files or any(not p.is_file() for p in source_files):
-        raise SystemExit("Missing corresponding dependency sources")
-    attachments=[*required,*source_files]
+    source_bundle=bundle_sources(directory,f"{manifest['id']}-{version}-third-party-sources.zip")
+    attachments=[*required,source_bundle]
     names=[p.name for p in attachments]+["SHA256SUMS.txt"]
     if len(names)!=len(set(names)):
         raise SystemExit("Duplicate release attachment name")

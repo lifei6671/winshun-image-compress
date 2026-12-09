@@ -4,7 +4,7 @@ Windows x64 原生插件按根目录的 GPL-3.0-or-later 许可发布。界面�
 
 ## 对应源码与构建
 
-同一版本的发行附件包含插件源码、八件对应源码归档和 `sources-manifest.json`。其中两件小归档也在安装包的 `third_party/sources/`。每件的大小、SHA-256、下载来源和构建配方列于 `tools/dependency-sources.json`。`tools/native-deps.lock.json` 记录 Qt 开发包、vcpkg 提交、HEIF 原生 DLL 和头文件的出处。构建脚本为 `tools/build-native.ps1` 与 `tools/prepare-native.py`。用户可以更换兼容的共享库或从相同源码重新编译和调试。[发行附件](https://github.com/lifei6671/winshun-image-compress/releases)
+同一版本的发行附件包含插件源码和 `image.compress-版本-third-party-sources.zip`。后者的 `sources/` 目录包含八件原始对应源码归档和 `sources-manifest.json`，`portable-sources/` 包含绿色版的 Qt 对应源码及清单，根目录 `SHA256SUMS.txt` 校验包内各文件。其中两件小归档也在安装包的 `third_party/sources/`。每件的大小、SHA-256、下载来源和构建配方列于 `tools/dependency-sources.json`。`tools/native-deps.lock.json` 记录 Qt 开发包、vcpkg 提交、HEIF 原生 DLL 和头文件的出处。构建脚本为 `tools/build-native.ps1` 与 `tools/prepare-native.py`。用户可以更换兼容的共享库或从相同源码重新编译和调试。[发行附件](https://github.com/lifei6671/winshun-image-compress/releases)
 
 ```powershell
 python -B tools/fetch_sources.py --output dist/sources

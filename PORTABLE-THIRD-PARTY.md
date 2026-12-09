@@ -8,7 +8,7 @@
 
 Qt 模块动态链接，采用 LGPL-3.0 或相应可用的 GPL 许可；本项目选择与 GPL-3.0-or-later 应用兼容的开源条款。可以替换兼容的动态库、重新编译和调试。Qt 的第三方代码仍适用各自许可。third_party/qt 内包含本次实际 SDK 的 SPDX SBOM、构建配置、精确源码中的 LICENSES、第三方归属 JSON 及其引用的许可文本，不以其他 Qt 版本的通知替代。
 
-同一发行版本应单独附上 portable-sources 中的两个精确源码归档及 portable-sources-manifest.json。QtBase 来自官方 6.12.0 源包，.tag 为 025bdad181de241e81bf853c8a2d7bf3d19261a9。SDK 的 QtDeclarative 实际 SBOM 源提交为 4332fbbb4c340463dc8cee36dda0c85d932122d8，因此使用该精确提交的源码归档；没有误用 .tag 不同的同版本发布日期源码。锁文件记录来源、大小、哈希和源码目录前缀。构建所需工具及配置见项目 CMake、tools/build-native.ps1 和附带的 SDK config 文件。
+同一发行版本在 image.compress-版本-third-party-sources.zip 的 portable-sources/ 目录中提供两个精确源码归档及 portable-sources-manifest.json。QtBase 来自官方 6.12.0 源包，.tag 为 025bdad181de241e81bf853c8a2d7bf3d19261a9。SDK 的 QtDeclarative 实际 SBOM 源提交为 4332fbbb4c340463dc8cee36dda0c85d932122d8，因此使用该精确提交的源码归档；没有误用 .tag 不同的同版本发布日期源码。锁文件记录来源、大小、哈希和源码目录前缀。构建所需工具及配置见项目 CMake、tools/build-native.ps1 和附带的 SDK config 文件。
 
 [Qt 分发说明](https://doc.qt.io/qt-6/windows-deployment.html)；[Qt 开源许可](https://doc.qt.io/qt-6/licensing.html)；[实际 QtDeclarative 提交](https://github.com/qt/qtdeclarative/tree/4332fbbb4c340463dc8cee36dda0c85d932122d8)。
 
