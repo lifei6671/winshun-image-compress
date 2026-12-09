@@ -13,7 +13,7 @@ python -B tools/native-package.py --stage build/native/stage --output dist --dep
 
 git clone https://github.com/LingCore/WinShun-plugins.git .release-tools
 git -C .release-tools checkout d6d9d44d6bb0dbf3f510930a2b8b8f731529d325
-python -B tools/verify_package.py dist/lifei.image-compress-3.0.0.wsplugin --registry .release-tools
+python -B tools/verify_package.py dist/lifei.image-compress-3.1.0.wsplugin --registry .release-tools
 python -B tools/fetch_sources.py --output dist/sources
 ```
 
@@ -31,8 +31,8 @@ python -B tools/fetch_sources.py --output dist/sources
 4. 准备正式发布时，创建清单一致的版本标签并推送：
 
 ```powershell
-git tag v3.0.0
-git push origin v3.0.0
+git tag v3.1.0
+git push origin v3.1.0
 ```
 
 标签构建通过后，工作流先创建草稿，上传运行包、精确 Git 源码归档、SOURCE-COMMIT.txt、依赖源码及 SHA256SUMS.txt，然后转为正式 Release。已有同名附件必须与本地哈希相同，内容不同时停止并要求升版本。
@@ -40,9 +40,21 @@ git push origin v3.0.0
 官方条目可以从真实附件生成：
 
 ```powershell
-python .release-tools/tools/entry.py https://github.com/lifei6671/winshun-image-compress/releases/download/v3.0.0/lifei.image-compress-3.0.0.wsplugin --category images --print
+python .release-tools/tools/entry.py https://github.com/lifei6671/winshun-image-compress/releases/download/v3.1.0/lifei.image-compress-3.1.0.wsplugin --category images --print
 ```
 
 首次向 [WinShun-plugins](https://github.com/LingCore/WinShun-plugins) 提交 `plugins/lifei.image-compress.json`。保留工具计算的哈希、大小、权限，核对原生类别及更新设置。未发布真实附件之前不声称已完成联网收录。
 
 第三方对应源码附件清单见 THIRD-PARTY.md 与 tools/dependency-sources.json。运行包哈希、独立构建、GitHub runner、Release 上传及插件库收录分别记录，不能互相替代。本次本地迁移不自动发布标签。
+
+## 双版本产物
+
+3.1.0 同时生成原有 `.wsplugin` 和 `ImageCompress-版本-windows-x64-portable.zip`。`build-native.ps1` 编译两个小启动器；绿色版打包单独使用 `tools/portable-package.py` 和 Qt SDK，插件包继续排除 Qt/Python。
+
+```powershell
+python -B tools/portable-package.py --stage build/native/stage --dependencies C:/BuildCache/winshun-image --qt-sdk C:/BuildCache/winshun-image/qt --output dist
+python -B tools/verify_portable.py dist/ImageCompress-3.1.0-windows-x64-portable.zip
+python -B tools/portable-sources.py --output dist/portable-sources
+```
+
+`portable-sources` 包含与实际 Qt SDK 提交匹配的 Qtbase/Qtdeclarative 源码及独立清单。发布工具同时验证两种运行包、核心依赖源码与 Qt 源码；缺一即在任何上传前停止。两种 ZIP 与全部源码附件参与不可覆盖的哈希校验。CI 产物和正式 Release 均保留插件版。没有用户发布指令时只进行本地构建和验收。

@@ -18,25 +18,30 @@ class ReleaseTests(unittest.TestCase):
         self.dist=self.root/"dist"
         self.dist.mkdir()
         (self.root/"plugin.json").write_text(json.dumps({
-            "id":"lifei.image-compress","version":"2.1.2","name":"Image compressor","minWinShun":"0.23.0"
+            "id":"lifei.image-compress","version":"3.1.0","name":"Image compressor","minWinShun":"0.23.0"
         }),encoding="utf-8")
         self.env=patch.dict(os.environ,GH_REPO="lifei6671/winshun-image-compress",
-                            GITHUB_REF_TYPE="tag",GITHUB_REF_NAME="v2.1.2")
+                            GITHUB_REF_TYPE="tag",GITHUB_REF_NAME="v3.1.0")
         self.env.start()
         self.addCleanup(self.env.stop)
         source_check=patch("tools.fetch_sources.verify_sources")
         source_check.start()
         self.addCleanup(source_check.stop)
+        portable_check=patch("tools.publish_release.verify_portable_sources")
+        portable_check.start()
+        self.addCleanup(portable_check.stop)
         self.patcher=patch.object(release,"ROOT",self.root)
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
 
     def inputs(self):
-        for name in ("lifei.image-compress-2.1.2.wsplugin","lifei.image-compress-2.1.2-source.zip"):
+        for name in ("lifei.image-compress-3.1.0.wsplugin","ImageCompress-3.1.0-windows-x64-portable.zip","lifei.image-compress-3.1.0-source.zip"):
             (self.dist/name).write_bytes(b"test artifact")
         (self.dist/"SOURCE-COMMIT.txt").write_text("a"*40,encoding="utf-8")
         (self.dist/"sources").mkdir()
         (self.dist/"sources"/"dependency-source.tar.gz").write_bytes(b"corresponding sources")
+        (self.dist/"portable-sources").mkdir()
+        (self.dist/"portable-sources"/"qt-source.tar.xz").write_bytes(b"Qt sources")
 
     def test_no_remote_operation_with_incomplete_inputs(self):
         with patch.object(release.subprocess,"check_output",return_value=release.REGISTRY_COMMIT), \
@@ -47,7 +52,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_different_existing_package_is_never_overwritten(self):
         self.inputs()
-        name="lifei.image-compress-2.1.2.wsplugin"
+        name="lifei.image-compress-3.1.0.wsplugin"
         calls=[]
         def gh(args,**kwargs):
             calls.append(args)
@@ -113,3 +118,41 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit,"unexpected attachments"):
                 release.publish(self.dist,self.root)
             self.assertEqual(run.call_count,1)
+
+    def test_missing_portable_runtime_stops_before_remote_changes(self):
+        self.inputs()
+        (self.dist/"ImageCompress-3.1.0-windows-x64-portable.zip").unlink()
+        with patch.object(release.subprocess,"check_output",return_value=release.REGISTRY_COMMIT), patch.object(release.subprocess,"run") as run:
+            with self.assertRaisesRegex(SystemExit,"Missing"):
+                release.publish(self.dist,self.root)
+            run.assert_not_called()
+
+    def test_missing_qt_sources_stops_before_remote_changes(self):
+        self.inputs()
+        with patch.object(release.subprocess,"check_output",return_value=release.REGISTRY_COMMIT), patch.object(release,"verify_portable_sources",side_effect=ValueError("missing Qt sources")), patch.object(release.subprocess,"run") as run:
+            with self.assertRaisesRegex(ValueError,"missing Qt sources"):
+                release.publish(self.dist,self.root)
+            run.assert_not_called()
+
+    def test_formal_release_contains_both_editions_and_qt_sources(self):
+        self.inputs()
+        uploaded=[]
+        published=[]
+        def gh(args,**kwargs):
+            if args[1:3]==["release","view"]:
+                return subprocess.CompletedProcess(args,1,"")
+            if args[1:3]==["release","upload"]:
+                uploaded.append(Path(args[-1]).name)
+            if args[1:3]==["release","edit"]:
+                published.append(args)
+                self.assertIn("ImageCompress-3.1.0-windows-x64-portable.zip",uploaded)
+                self.assertIn("lifei.image-compress-3.1.0.wsplugin",uploaded)
+                self.assertIn("qt-source.tar.xz",uploaded)
+            return subprocess.CompletedProcess(args,0,"")
+        def output(args,**kwargs):
+            return release.REGISTRY_COMMIT if args[0]=="git" else '{"id":"lifei.image-compress"}'
+        with patch.object(release.subprocess,"check_output",side_effect=output), patch.object(release.subprocess,"run",side_effect=gh), patch.dict(os.environ,{"GITHUB_STEP_SUMMARY":""}):
+            release.publish(self.dist,self.root)
+        self.assertEqual(len(published),1)
+        self.assertIn("dependency-source.tar.gz",uploaded)
+        self.assertIn("SHA256SUMS.txt",uploaded)

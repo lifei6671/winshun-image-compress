@@ -22,7 +22,7 @@ static std::wstring parent(const std::wstring &path) {
     const auto at = path.find_last_of(L"\\/");
     return at == std::wstring::npos ? L"" : path.substr(0, at);
 }
-static bool host(const std::wstring &directory) {
+static bool qtRuntime(const std::wstring &directory) {
     const std::wstring core = directory + L"\\Qt6Core.dll";
     DWORD unused = 0, size = GetFileVersionInfoSizeW(core.c_str(), &unused);
     if (!size)
@@ -52,26 +52,38 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     const std::wstring root = parent(name);
     bool background = GetFileType(GetStdHandle(STD_INPUT_HANDLE)) == FILE_TYPE_PIPE;
     for (int i = 1; i < argc; ++i)
-        if (std::wstring(argv[i]) == L"--worker" || std::wstring(argv[i]) == L"--process")
+        if (std::wstring(argv[i]) == L"--worker" || std::wstring(argv[i]) == L"--process" ||
+            std::wstring(argv[i]) == L"--runtime-info" || std::wstring(argv[i]) == L"--self-test" ||
+            std::wstring(argv[i]) == L"--install-menu" || std::wstring(argv[i]) == L"--uninstall-menu")
             background = true;
+    std::wstring qt;
+#ifdef IMAGECOMPRESS_PORTABLE
+    // The portable edition must not silently borrow an installed host runtime.
+    const auto bundled = root + L"\\runtime";
+    if (qtRuntime(bundled))
+        qt = bundled;
+#else
     std::vector<std::wstring> candidates;
     const auto declared = environment(L"WS_QT_DIR");
     if (!declared.empty())
         candidates.push_back(declared);
-    // Explorer starts outside the host. Resolve the same installed WinShun deployment.
     const auto local = environment(L"LOCALAPPDATA"), programs = environment(L"ProgramFiles");
     if (!local.empty())
         candidates.push_back(local + L"\\Programs\\WinShun");
     if (!programs.empty())
         candidates.push_back(programs + L"\\WinShun");
-    std::wstring qt;
     for (const auto &candidate : candidates)
-        if (host(candidate)) {
+        if (qtRuntime(candidate)) {
             qt = candidate;
             break;
         }
+#endif
     if (qt.empty()) {
+#ifdef IMAGECOMPRESS_PORTABLE
+        const wchar_t *message = L"绿色版运行组件缺失或不兼容，请完整解压后运行 ImageCompress.exe。";
+#else
         const wchar_t *message = L"找不到兼容的 Win顺 Qt 6.12 运行环境，请安装或更新 Win顺后重试。";
+#endif
         if (!background)
             MessageBoxW(nullptr, message, L"图片压缩", MB_OK | MB_ICONERROR);
         LocalFree(argv);
@@ -84,6 +96,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     SetEnvironmentVariableW(L"WS_QT_DIR", qt.c_str());
     SetEnvironmentVariableW(L"WS_QT_QML_DIR", (qt + L"\\qml").c_str());
     SetEnvironmentVariableW(L"QT_PLUGIN_PATH", qt.c_str());
+#ifdef IMAGECOMPRESS_PORTABLE
+    SetEnvironmentVariableW(L"QT_QPA_PLATFORM_PLUGIN_PATH", (qt + L"\\platforms").c_str());
+    SetEnvironmentVariableW(L"QML_DISK_CACHE_PATH", (root + L"\\data\\cache\\qml").c_str());
+    SetEnvironmentVariableW(L"QT_DISABLE_SHADER_DISK_CACHE", L"1");
+    SetEnvironmentVariableW(L"QSG_RHI_DISABLE_SHADER_DISK_CACHE", L"1");
+    SetEnvironmentVariableW(L"QSG_RHI_PIPELINE_CACHE_SAVE", nullptr);
+    SetEnvironmentVariableW(L"QSG_RHI_PIPELINE_CACHE_LOAD", nullptr);
+#endif
     SetEnvironmentVariableW(L"QML2_IMPORT_PATH", (qt + L"\\qml").c_str());
     SetEnvironmentVariableW(L"QML_IMPORT_PATH", (qt + L"\\qml").c_str());
     const std::wstring path = qt + L";" + root + L"\\lib;" + environment(L"PATH");
@@ -93,11 +113,28 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     using Main = int(__cdecl *)(int, wchar_t **);
     const auto main = app ? reinterpret_cast<Main>(GetProcAddress(app, "imageCompressMain")) : nullptr;
     int status = 4;
-    if (main)
+    if (main) {
+#ifdef IMAGECOMPRESS_PORTABLE
+        std::vector<wchar_t *> arguments{argv[0], const_cast<wchar_t *>(L"--portable")};
+        if (argc == 1 || argv[1][0] != L'-') {
+            arguments.push_back(const_cast<wchar_t *>(L"--ui"));
+            if (argc > 1)
+                arguments.push_back(const_cast<wchar_t *>(L"--"));
+        }
+        arguments.insert(arguments.end(), argv + 1, argv + argc);
+        const int count = int(arguments.size());
+        arguments.push_back(nullptr);
+        status = main(count, arguments.data());
+#else
         status = main(argc, argv);
-    else if (!background) {
-        const auto message =
-            L"无法加载图片压缩组件，错误代码 " + std::to_wstring(GetLastError()) + L"。请重新安装插件。";
+#endif
+    } else if (!background) {
+#ifdef IMAGECOMPRESS_PORTABLE
+        const auto recovery = L"。请重新完整解压绿色版。";
+#else
+        const auto recovery = L"。请重新安装插件。";
+#endif
+        const auto message = L"无法加载图片压缩组件，错误代码 " + std::to_wstring(GetLastError()) + recovery;
         MessageBoxW(nullptr, message.c_str(), L"图片压缩", MB_OK | MB_ICONERROR);
     }
     if (app)

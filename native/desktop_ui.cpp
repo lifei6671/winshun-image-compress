@@ -1,5 +1,6 @@
 #include "desktop_ui.h"
 #include "tasks.h"
+#include "application_mode.h"
 
 #include <QCoreApplication>
 #include <QDesktopServices>
@@ -156,7 +157,7 @@ bool DesktopController::load(QString *error, bool visible) {
     if (mDisposed) { if (error) *error = QStringLiteral("图片窗口已关闭"); return false; }
     if (mQml) { if (visible) show(); return true; }
 #ifdef Q_OS_WIN
-    if (FAILED(SetCurrentProcessExplicitAppUserModelID(L"lifei.WinShun.ImageCompress"))) {
+    if (FAILED(SetCurrentProcessExplicitAppUserModelID(portableEdition() ? L"lifei.ImageCompress.Portable" : L"lifei.WinShun.ImageCompress"))) {
         if (error) *error = QStringLiteral("无法设置图片工具的任务栏标识");
         return false;
     }
@@ -171,7 +172,7 @@ bool DesktopController::load(QString *error, bool visible) {
     QGuiApplication::setWindowIcon(icon);
     const QString fontFile = QDir(qEnvironmentVariable("LOCALAPPDATA")).filePath("Programs/WinShun/fonts/AlibabaPuHuiTi-3-55-Regular.ttf");
     QString family = QStringLiteral("Microsoft YaHei UI");
-    if (QFileInfo(fontFile).isFile()) {
+    if (!portableEdition() && QFileInfo(fontFile).isFile()) {
         const auto id = QFontDatabase::addApplicationFont(fontFile);
         const auto families = QFontDatabase::applicationFontFamilies(id);
         if (!families.isEmpty()) family = families.first();
@@ -189,6 +190,9 @@ bool DesktopController::load(QString *error, bool visible) {
             mQml->addImportPath(QDir::fromNativeSeparators(QString::fromWCharArray(importPath.c_str())));
     }
 #endif
+    if (portableEdition())
+        mQml->setImportPathList({QDir(mResourceRoot).filePath("runtime/qml"),
+                                 QStringLiteral("qrc:/qt/qml"), QStringLiteral("qrc:/qt-project.org/imports")});
     mQml->rootContext()->setContextProperty(QStringLiteral("backend"), this);
     mQml->load(QUrl::fromLocalFile(QDir(mResourceRoot).filePath("ui/Main.qml")));
     if (mQml->rootObjects().isEmpty() || !(mWindow = qobject_cast<QQuickWindow *>(mQml->rootObjects().first()))) {

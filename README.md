@@ -1,12 +1,18 @@
 # winshun-image-compress
 
-Win顺图片压缩插件。使用 C++ 和 Win顺共享的 Qt 界面，支持本地智能压缩、严格无损、格式转换、拖放和资源管理器右键处理。
+本地图片压缩工具，提供独立绿色版和 Win顺插件版。两版共用 C++ 压缩引擎和 QML 界面，支持智能压缩、严格无损、格式转换、拖放和资源管理器右键处理。
 
-## 安装与使用
+## 独立绿色版
+
+下载 `ImageCompress-3.1.0-windows-x64-portable.zip`，完整解压到可写文件夹，双击 `ImageCompress.exe` 即可使用。自带所需 Qt 和运行组件，**无需安装 Win顺、Python 或 VC++ 运行库**，不需要管理员权限。
+
+主题、窗口请求及 QML 缓存保存在程序目录的 `data/` 中，图片默认输出到原图目录。移动时保留整个文件夹，不能只复制 EXE。右键菜单可选安装，并与 Win顺插件的菜单分别注册；移动或删除已注册菜单的绿色版前先卸载其菜单。详见 [绿色版说明](https://github.com/lifei6671/winshun-image-compress/blob/main/PORTABLE.md)。
+
+## Win顺插件版
 
 支持 Windows x64，要求提供 Qt 6.12 的 Win顺 0.23.0 或更高版本。安装包自带图片编码器，**无需安装 Python，也不另带 Qt/PySide**。宿主换用其他 Qt 次版本时，需要匹配版本的插件。
 
-从 [Releases](https://github.com/lifei6671/winshun-image-compress/releases) 下载 `lifei.image-compress-3.0.0.wsplugin`，在 Win顺「设置 → 插件 → 从压缩包安装」中安装，确认权限并启用，输入 `img` 按 Enter 打开窗口。
+从 [Releases](https://github.com/lifei6671/winshun-image-compress/releases) 下载 `lifei.image-compress-3.1.0.wsplugin`，在 Win顺「设置 → 插件 → 从压缩包安装」中安装，确认权限并启用，输入 `img` 按 Enter 打开窗口。
 
 - 默认「智能压缩、原格式」，拖入图片后自动处理。
 - 结果保存到原图目录，文件名加 `-compressed`；显式转换格式加 `-converted`，重名自动递增，原图和已有结果不覆盖。
@@ -14,6 +20,8 @@ Win顺图片压缩插件。使用 C++ 和 Win顺共享的 Qt 界面，支持本�
 - 「高质量 JPEG」明确转换为 JPG，透明区域合成白底。
 - 同格式没有更小且合格的候选时，另存原始内容。格式转换可能增大体积。
 - 文件夹仅读当前层，每批最多 1000 张。停止会结束当前任务及编码器子进程，已完成文件保留。
+
+两版的功能和限制一致，图片处理完全在本地完成。
 
 ## 格式与保护范围
 
@@ -52,10 +60,11 @@ Win顺图片压缩插件。使用 C++ 和 Win顺共享的 Qt 界面，支持本�
 ```powershell
 ./tools/build-native.ps1 -Dependencies C:/BuildCache/winshun-image
 python -B tools/native-package.py --stage build/native/stage --output dist --dependencies C:/BuildCache/winshun-image
+python -B tools/portable-package.py --stage build/native/stage --output dist --dependencies C:/BuildCache/winshun-image --qt-sdk C:/BuildCache/winshun-image/qt
 python -B -m unittest test_release -q
 ```
 
-构建自动运行 CTest。另有实际安装包的官方校验与共享 Qt 集成测试，见 [RELEASE.md](RELEASE.md)。可重复基准工具为 [tools/benchmark-native.py](https://github.com/lifei6671/winshun-image-compress/blob/main/tools/benchmark-native.py)，引擎策略见 [ENGINE.md](ENGINE.md)，迁移测试与体积对比见 [NATIVE-MIGRATION.md](NATIVE-MIGRATION.md)。
+构建同时生成 `WinShunImageCompress.exe` 和 `ImageCompress.exe`，共用 `ImageCompressApp.dll`，自动运行 CTest。另有实际安装包的官方校验与共享 Qt 集成测试，见 [RELEASE.md](RELEASE.md)。可重复基准工具为 [tools/benchmark-native.py](https://github.com/lifei6671/winshun-image-compress/blob/main/tools/benchmark-native.py)，引擎策略见 [ENGINE.md](ENGINE.md)，迁移测试与体积对比见 [NATIVE-MIGRATION.md](NATIVE-MIGRATION.md)。
 
 C++ 源码位于 `native/`，界面仍为 `ui/Main.qml`。历史 Python 引擎与校准资料保存在 `legacy/python/`，不进入运行包；迁移前完整版本也保存在远端 `archive/python-2.1.2` 分支。
 

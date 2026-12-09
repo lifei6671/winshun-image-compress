@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 from pathlib import Path
 import subprocess
 import tempfile
@@ -16,6 +17,11 @@ ROOT = Path(__file__).resolve().parents[1]
 def sha(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream,"sha256").hexdigest()
+
+
+def verify_portable_sources(directory):
+    api = runpy.run_path(str(Path(__file__).with_name("portable-sources.py")))
+    api["verify_sources"](directory)
 
 
 def publish(directory, registry):
@@ -32,15 +38,17 @@ def publish(directory, registry):
         raise SystemExit("Official tool revision mismatch")
     package=directory/f"{manifest['id']}-{version}.wsplugin"
     source=directory/f"{manifest['id']}-{version}-source.zip"
-    required=(package,source,directory/"SOURCE-COMMIT.txt")
+    portable=directory/f"ImageCompress-{version}-windows-x64-portable.zip"
+    required=(package,portable,source,directory/"SOURCE-COMMIT.txt")
     if not all(p.is_file() for p in required):
-        raise SystemExit("Missing package, source archive or commit identity")
+        raise SystemExit("Missing plugin/portable package, source archive or commit identity")
     if __package__:
         from .fetch_sources import verify_sources
     else:
         from fetch_sources import verify_sources
     verify_sources(directory/"sources")
-    source_files=sorted((directory/"sources").glob("*"))
+    verify_portable_sources(directory/"portable-sources")
+    source_files=sorted((directory/"sources").glob("*")) + sorted((directory/"portable-sources").glob("*"))
     if not source_files or any(not p.is_file() for p in source_files):
         raise SystemExit("Missing corresponding dependency sources")
     attachments=[*required,*source_files]
@@ -54,11 +62,11 @@ def publish(directory, registry):
     commit=(directory/"SOURCE-COMMIT.txt").read_text(encoding="utf-8-sig").strip()
     if not re.fullmatch(r"[0-9a-f]{40}",commit):
         raise SystemExit("Invalid source commit")
-    notes.write_text(f"""本地智能图片压缩与格式转换，支持拖放与右键操作。版本 {version} 的构建及对应源码见本 Release 附件。需要 Windows x64 及提供 Qt 6.12 的 Win顺 {manifest['minWinShun']} 或更高版本。HEIC 的复杂图层/HDR 会按能力保留原文件或拒绝转换。
+    notes.write_text(f"""本地智能图片压缩与格式转换，支持拖放与右键操作。版本 {version} 的构建及对应源码见本 Release 附件。Windows x64 的独立绿色版解压后运行 ImageCompress.exe，无需 Win顺或 Python；插件版需要提供 Qt 6.12 的 Win顺 {manifest['minWinShun']} 或更高版本。HEIC 的复杂图层/HDR 会按能力保留原文件或拒绝转换。
 
 源码提交为 {commit}。对应源码和第三方源归档附在本 Release 中。构建与限制见仓库 README、RELEASE.md 和 THIRD-PARTY.md。本包按未审核原生插件收录。
 
-Local image compression and conversion with bounded quality checks. Windows x64 and the Qt 6.12 shared runtime supplied by WinShun {manifest['minWinShun']} or newer are required. Complex HEIC/HDR sources are preserved or rejected when complete conversion cannot be verified.
+Local image compression and conversion with bounded quality checks. The standalone Windows x64 portable ZIP includes its Qt runtime and needs no WinShun or Python installation. The plugin edition uses Qt 6.12 supplied by WinShun {manifest['minWinShun']} or newer. Complex HEIC/HDR sources are preserved or rejected when complete conversion cannot be verified.
 """,encoding="utf-8")
     present=subprocess.run(["gh","release","view",tag,"--json","assets,isDraft,isPrerelease"],capture_output=True,text=True)
     if present.returncode:

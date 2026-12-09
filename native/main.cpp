@@ -2,6 +2,7 @@
 #include "tasks.h"
 #include "desktop_ui.h"
 #include "shell_menu.h"
+#include "application_mode.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -49,6 +50,8 @@ static QString value(const QStringList &args, const QString &name, const QString
     return at >= 0 && at + 1 < args.size() ? args[at + 1] : fallback;
 }
 static QString dataDirectory() {
+    if (portableEdition())
+        return QCoreApplication::applicationDirPath() + "/data";
     const QString declared = qEnvironmentVariable("WS_DATA_DIR");
     return declared.isEmpty() ? QCoreApplication::applicationDirPath() + ".data" : declared;
 }
@@ -241,7 +244,8 @@ static int processCli(QCoreApplication &app, const QStringList &args) {
 static int gui(QGuiApplication &app, const QStringList &args) {
     const QString directory = value(args, "--data-dir", dataDirectory());
     if (!QDir().mkpath(directory + "/inbox"))
-        throw std::runtime_error("Cannot create plugin state directory");
+        throw std::runtime_error(portableEdition() ? "无法创建 data 目录，请将绿色版解压到可写文件夹。"
+                                                   : "Cannot create plugin state directory");
     const QString identity = QString::fromLatin1(
         QCryptographicHash::hash(QDir::cleanPath(directory).toLower().toUtf8(), QCryptographicHash::Sha256)
             .toHex()
@@ -416,12 +420,24 @@ static QString nativeEnvironment(const wchar_t *name) {
 }
 extern "C" __declspec(dllexport) int __cdecl imageCompressMain(int argc, wchar_t **wide) {
     // The /MT bootstrap and Qt's /MD runtime have separate CRT environment caches.
-    for (const auto *name : {L"WS_QT_DIR", L"WS_QT_QML_DIR", L"QT_PLUGIN_PATH", L"QML_IMPORT_PATH",
-                             L"QML2_IMPORT_PATH", L"PATH"}) {
+    for (const auto *name :
+         {L"WS_QT_DIR", L"WS_QT_QML_DIR", L"QT_PLUGIN_PATH", L"QML_IMPORT_PATH", L"QML2_IMPORT_PATH",
+          L"QT_QPA_PLATFORM_PLUGIN_PATH", L"QML_DISK_CACHE_PATH", L"QT_DISABLE_SHADER_DISK_CACHE",
+          L"QSG_RHI_DISABLE_SHADER_DISK_CACHE", L"PATH"}) {
         const QString key = QString::fromWCharArray(name), value = nativeEnvironment(name);
         if (!value.isEmpty())
             qputenv(key.toLatin1().constData(), value.toUtf8());
     }
+#ifdef Q_OS_WIN
+    for (const auto *name : {L"QSG_RHI_PIPELINE_CACHE_SAVE", L"QSG_RHI_PIPELINE_CACHE_LOAD"}) {
+        const auto key = QString::fromWCharArray(name).toLatin1();
+        const auto current = nativeEnvironment(name);
+        if (current.isEmpty())
+            qunsetenv(key.constData());
+        else
+            qputenv(key.constData(), current.toUtf8());
+    }
+#endif
     qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &, const QString &message) {
         const QByteArray bytes = message.toUtf8() + "\n";
         DWORD written = 0;
@@ -444,16 +460,36 @@ extern "C" __declspec(dllexport) int __cdecl imageCompressMain(int argc, wchar_t
     for (int i = 1; i < argc; ++i)
         args.append(QString::fromWCharArray(wide[i]));
     try {
+        if (args.contains("--runtime-info")) {
+            QCoreApplication app(argc, argv.data());
+            configureEdition(app, args.contains("--portable"));
+            QJsonObject modules;
+            for (const auto *name : {L"Qt6Core.dll", L"Qt6Gui.dll", L"Qt6Qml.dll", L"Qt6Quick.dll"}) {
+                wchar_t path[32768]{};
+                const auto handle = GetModuleHandleW(name);
+                if (handle && GetModuleFileNameW(handle, path, 32768))
+                    modules.insert(QString::fromWCharArray(name), QString::fromWCharArray(path));
+            }
+            output({{"portable", portableEdition()},
+                    {"data_dir", dataDirectory()},
+                    {"qt_modules", modules},
+                    {"qml_dir", qEnvironmentVariable("WS_QT_QML_DIR")},
+                    {"menu", ShellMenu::status(app.applicationDirPath(), app.applicationFilePath())}});
+            return 0;
+        }
         if (args.contains("--worker")) {
             QCoreApplication app(argc, argv.data());
+            configureEdition(app, args.contains("--portable"));
             return compress::runWorker(value(args, "--worker"), QJsonDocument::fromJson(input()).object());
         }
         if (args.contains("--process")) {
             QCoreApplication app(argc, argv.data());
+            configureEdition(app, args.contains("--portable"));
             return processCli(app, args);
         }
         if (args.contains("--install-menu") || args.contains("--uninstall-menu")) {
             QCoreApplication app(argc, argv.data());
+            configureEdition(app, args.contains("--portable"));
             QString error;
             const bool okay =
                 args.contains("--install-menu")
@@ -465,16 +501,23 @@ extern "C" __declspec(dllexport) int __cdecl imageCompressMain(int argc, wchar_t
         if (args.contains("--ui") || args.contains("--self-test")) {
             qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
             QGuiApplication app(argc, argv.data());
+            configureEdition(app, args.contains("--portable"));
             app.setApplicationName("ImageCompress");
             app.setOrganizationName("lifei");
             qRegisterMetaType<compress::Result>();
             return args.contains("--self-test") ? selfTest(app, value(args, "--self-test")) : gui(app, args);
         }
         QCoreApplication app(argc, argv.data());
+        configureEdition(app, args.contains("--portable"));
         Protocol protocol(&app);
         return app.exec();
     } catch (const std::exception &e) {
-        output({{"error", QString::fromUtf8(e.what())}});
+        const auto message = QString::fromUtf8(e.what());
+        output({{"error", message}});
+        if (args.contains("--portable") && args.contains("--ui") &&
+            GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) != FILE_TYPE_PIPE)
+            MessageBoxW(nullptr, reinterpret_cast<LPCWSTR>(message.utf16()), L"图片压缩",
+                        MB_OK | MB_ICONERROR);
         return 1;
     }
 }

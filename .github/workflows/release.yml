@@ -41,12 +41,20 @@ jobs:
         run: python -B -m unittest test_release -q
       - name: Build native runtime archive
         run: python -B tools/native-package.py --stage build/native/stage --output dist --dependencies "$env:RUNNER_TEMP/winshun-native-deps"
+      - name: Build portable runtime archive
+        run: python -B tools/portable-package.py --stage build/native/stage --output dist --dependencies "$env:RUNNER_TEMP/winshun-native-deps" --qt-sdk "$env:RUNNER_TEMP/winshun-native-deps/qt"
+      - name: Verify portable runtime without host paths
+        run: |
+          $package = Get-ChildItem dist/ImageCompress-*-windows-x64-portable.zip | Select-Object -ExpandProperty FullName
+          python -B -X utf8 tools/verify_portable.py $package
       - name: Official store check and native integration smoke in shared Qt layout
         run: |
           $package = Get-ChildItem dist/*.wsplugin | Select-Object -ExpandProperty FullName
           python -B -X utf8 tools/verify_package.py $package --registry .release-tools --qt-sdk "$env:RUNNER_TEMP/winshun-native-deps/qt"
       - name: Collect corresponding source materials
         run: python -B -X utf8 tools/fetch_sources.py --output dist/sources
+      - name: Collect portable Qt corresponding sources
+        run: python -B -X utf8 tools/portable-sources.py --output dist/portable-sources --cache "$env:RUNNER_TEMP/winshun-native-deps/portable-source-materials"
       - name: Archive the exact plugin source commit
         run: |
           $version = (Get-Content plugin.json -Raw | ConvertFrom-Json).version

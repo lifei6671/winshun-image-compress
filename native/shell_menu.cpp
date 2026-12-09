@@ -1,4 +1,5 @@
 #include "shell_menu.h"
+#include "application_mode.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -14,7 +15,8 @@
 #endif
 
 namespace {
-const QString base = QStringLiteral("Software\\Classes\\lifei.image-compress");
+QString registryId() { return portableEdition() ? QStringLiteral("lifei.image-compress.portable") : QStringLiteral("lifei.image-compress"); }
+QString base() { return QStringLiteral("Software\\Classes\\") + registryId(); }
 struct Verb { const char *id; const char *title; const char *mode; bool automatic; };
 const Verb verbs[] = {{"01-lossless","无损压缩图片","lossless",true}, {"02-lossy","智能压缩图片","smart",true},
                       {"02-jpeg","转为高质量 JPEG","jpeg",true}, {"03-open","图片压缩与格式转换…","current",false}};
@@ -79,13 +81,13 @@ QString command(const QString &executable, const QString &mode, bool automatic) 
 QStringList menuKeys() {
     QStringList paths;
     for (const auto &extension : {"png","jpg","jpeg","jfif","webp","avif","heic","heif","bmp","tif","tiff","gif","ico"})
-        paths.append(QStringLiteral("Software\\Classes\\SystemFileAssociations\\.%1\\shell\\Lifei.ImageCompress").arg(QString::fromLatin1(extension)));
+        paths.append(QStringLiteral("Software\\Classes\\SystemFileAssociations\\.%1\\shell\\%2").arg(QString::fromLatin1(extension), portableEdition() ? "Lifei.ImageCompress.Portable" : "Lifei.ImageCompress"));
     return paths;
 }
 QJsonObject status(const QString &resourceRoot, const QString &executable) {
     QJsonArray commands;
     for (const auto &verb : verbs) commands.append(command(executable, QString::fromLatin1(verb.mode), verb.automatic));
-    return {{"root",base},{"owner",ownerPath(resourceRoot)},{"verbs",commands}};
+    return {{"root",base()},{"owner",ownerPath(resourceRoot)},{"verbs",commands}};
 }
 bool install(const QString &resourceRoot, const QString &executable, QString *error) {
 #ifdef Q_OS_WIN
@@ -95,17 +97,17 @@ bool install(const QString &resourceRoot, const QString &executable, QString *er
         return false;
     }
     const auto owner = ownerPath(resourceRoot);
-    auto paths = menuKeys(); paths.prepend(base);
+    auto paths = menuKeys(); paths.prepend(base());
     for (const auto &path : paths) if (!checkOwner(path, owner, error)) return false;
-    if (!put(base,"ImageCompressOwner",owner,error)) return false;
+    if (!put(base(),"ImageCompressOwner",owner,error)) return false;
     for (const auto &verb : verbs) {
-        const auto path = base + "\\shell\\" + QString::fromLatin1(verb.id);
+        const auto path = base() + "\\shell\\" + QString::fromLatin1(verb.id);
         if (!put(path,"MUIVerb",QString::fromUtf8(verb.title),error) || !put(path,"MultiSelectModel","Document",error) ||
             !put(path+"\\command",{},command(executable,QString::fromLatin1(verb.mode),verb.automatic),error)) return false;
     }
     for (const auto &path : menuKeys()) {
-        if (!put(path,"ImageCompressOwner",owner,error) || !put(path,"MUIVerb",QStringLiteral("图片压缩"),error) ||
-            !put(path,"ExtendedSubCommandsKey","lifei.image-compress",error) || !put(path,"MultiSelectModel","Document",error) || !put(path,"Icon",icon,error)) return false;
+        if (!put(path,"ImageCompressOwner",owner,error) || !put(path,"MUIVerb",portableEdition() ? QStringLiteral("图片压缩（绿色版）") : QStringLiteral("图片压缩"),error) ||
+            !put(path,"ExtendedSubCommandsKey",registryId(),error) || !put(path,"MultiSelectModel","Document",error) || !put(path,"Icon",icon,error)) return false;
     }
     notify(); return true;
 #else
@@ -114,7 +116,7 @@ bool install(const QString &resourceRoot, const QString &executable, QString *er
 }
 bool uninstall(const QString &resourceRoot, QString *error) {
 #ifdef Q_OS_WIN
-    auto paths = menuKeys(); paths.append(base);
+    auto paths = menuKeys(); paths.append(base());
     const auto owner = ownerPath(resourceRoot);
     // Complete ownership preflight before removing any registry tree.
     for (const auto &path : paths) if (!checkOwner(path, owner, error)) return false;

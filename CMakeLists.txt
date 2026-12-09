@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(WinShunImageCompress VERSION 3.0.0 LANGUAGES C CXX RC)
+project(WinShunImageCompress VERSION 3.1.0 LANGUAGES C CXX RC)
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "Use Windows x64 MSVC Release")
 endif()
@@ -42,6 +42,13 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/icon.rc"
 add_executable(WinShunImageCompress WIN32 native/bootstrap.cpp "${CMAKE_CURRENT_BINARY_DIR}/icon.rc")
 set_property(TARGET WinShunImageCompress PROPERTY MSVC_RUNTIME_LIBRARY MultiThreaded)
 target_link_libraries(WinShunImageCompress PRIVATE shell32 advapi32 version user32)
+# Separate tiny launchers share the same application DLL and compression engine.
+add_executable(ImageCompress WIN32 native/bootstrap.cpp "${CMAKE_CURRENT_BINARY_DIR}/icon.rc")
+target_compile_definitions(ImageCompress PRIVATE IMAGECOMPRESS_PORTABLE)
+set_property(TARGET ImageCompress PROPERTY MSVC_RUNTIME_LIBRARY MultiThreaded)
+target_link_libraries(ImageCompress PRIVATE shell32 advapi32 version user32)
+# The portable packager takes ImageCompress.exe from the build directory; the
+# installed plugin stage deliberately keeps its exact original binary set.
 install(TARGETS WinShunImageCompress ImageCompressApp RUNTIME DESTINATION .)
 install(DIRECTORY "${NATIVE_DEPS}/heif/bin/" DESTINATION . FILES_MATCHING PATTERN "*.dll")
 
@@ -57,4 +64,8 @@ if(BUILD_TESTING)
     target_link_libraries(runtime_tests PRIVATE compression)
     add_test(NAME runtime_tests COMMAND runtime_tests)
     set_tests_properties(runtime_tests PROPERTIES TIMEOUT 30)
+    add_executable(edition_tests native/edition_tests.cpp native/shell_menu.cpp)
+    target_include_directories(edition_tests PRIVATE native)
+    target_link_libraries(edition_tests PRIVATE Qt6::Core shell32 advapi32)
+    add_test(NAME edition_tests COMMAND edition_tests)
 endif()
