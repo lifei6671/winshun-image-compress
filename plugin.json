@@ -3,7 +3,7 @@
   "manifest": 1,
   "id": "lifei6671.image-compress",
   "name": "图片压缩与格式转换",
-  "version": "3.1.2",
+  "version": "3.1.3",
   "description": "本地智能压缩与格式转换，逐张检查画质，保留原图",
   "author": "lifei6671",
   "license": "GPL-3.0-or-later",
