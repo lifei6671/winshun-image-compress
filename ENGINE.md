@@ -25,7 +25,7 @@ HEIC 使用 libheif 1.23.7 与 x265，智能/高清/极限起点为 58/76/42，�
 
 ## 画质门槛
 
-保留 Python 2.1.2 已校准的模式工作点：智能/高清/极限的整图 SSIMULACRA2 下限分别 65/80/48，局部下限再低 8 分。校准方法与原结果保存在 `legacy/python/benchmarks/CALIBRATION.md`，原引擎快照见 archive 分支。C++ 的移植回归与实际图片结果见 NATIVE-MIGRATION.md，有限样本不能代表全部图片。
+保留 Python 2.1.2 已校准的模式工作点：智能/高清/极限的整图 SSIMULACRA2 下限分别 65/80/48，局部下限再低 8 分。[校准方法与原结果](https://github.com/lifei6671/winshun-image-compress/blob/5420b4887c4e72c1c1836b066cc3ba1d2cfd699fe7e7546221714fb129dd0237/benchmarks/CALIBRATION.md)与原引擎快照保存在 `archive/python-2.1.2` 分支。C++ 的移植回归与实际图片结果见 NATIVE-MIGRATION.md，有限样本不能代表全部图片。
 
 实际编码后重新解码，先比较预览分块亮度 SSIM、原尺寸细节区域、全图最差 8×8 RGB 块误差、最大 alpha 误差和源二维码内容，再做整图和最差区域附近 128×128 的 SSIMULACRA2。透明来源在黑/白两种背景都要通过。整图评分上限 400 万像素，局部不缩放。临时 PNG 使用无损低压缩编码，节省评估时间，参考显示图每任务缓存一次。评分不是视觉质量百分比，也不覆盖可靠性不足的 HDR。
 

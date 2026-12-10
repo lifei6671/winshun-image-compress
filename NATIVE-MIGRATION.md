@@ -4,7 +4,7 @@
 
 ## 备份与交付结构
 
-迁移前完整发布适配树已提交到 archive/python-2.1.2 并推送 origin，提交 5420b4887c4e72c1c1836b066cc3ba1d2cfd699fe7e7546221714fb129dd0237，已用远端引用确认。C++ 工作分支为 feat/native-cpp。42 个历史文件原字节移到 legacy/python，不进入运行包。
+迁移前完整发布适配树已提交到 archive/python-2.1.2 并推送 origin，提交 5420b4887c4e72c1c1836b066cc3ba1d2cfd699fe7e7546221714fb129dd0237，已用远端引用确认。C++ 迁移工作分支为 feat/native-cpp。当时将 42 个历史文件原字节移到 legacy/python，不进入运行包；2026-12-10 已从主分支移除该目录及其说明，历史代码与校准资料统一从归档分支查阅。当前主分支仅保留 C++ 版程序及开发工具。
 
 3.0.0 使用无 Qt 依赖的 Win32 EXE 引导器和 C++ 应用 DLL，动态复用宿主 Qt 6.12 Core/Gui/QML/Quick 与 Basic 控件，不链接 QtWidgets。图片功能通过原生 libimagequant、libjpeg-turbo、WebP、libavif/AOM、libheif/x265、TIFF、giflib、Little CMS 和 ZXing，以及原有本地编码工具实现。生产路径没有 Python、PySide、pyd、FFmpeg 或联网上传。
 

@@ -1,4 +1,0 @@
-numpy==2.5.5
-scikit-image==0.26.0
-qrcode==8.2
-tifffile==2026.11.26

@@ -233,10 +233,5 @@ __marimo__/
 /benchmarks/results/
 /benchmarks/.cache/
 
-# C++ native and historical benchmark caches
+# C++ native local tools
 /.codex/
-/legacy/python/vendor/
-/legacy/python/wheelhouse/
-/legacy/python/benchmarks/samples/
-/legacy/python/benchmarks/results/
-/legacy/python/benchmarks/.cache/

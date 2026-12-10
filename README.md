@@ -80,6 +80,6 @@ python -B -m unittest test_release -q
 
 构建同时生成 `WinShunImageCompress.exe` 和 `ImageCompress.exe`，共用 `ImageCompressApp.dll`，自动运行 CTest。另有实际安装包的官方校验与共享 Qt 集成测试，见 [RELEASE.md](RELEASE.md)。可重复基准工具为 [tools/benchmark-native.py](https://github.com/lifei6671/winshun-image-compress/blob/master/tools/benchmark-native.py)，引擎策略见 [ENGINE.md](ENGINE.md)，迁移测试与体积对比见 [NATIVE-MIGRATION.md](NATIVE-MIGRATION.md)。
 
-C++ 源码位于 `native/`，界面仍为 `ui/Main.qml`。历史 Python 引擎与校准资料保存在 `legacy/python/`，不进入运行包；迁移前完整版本也保存在远端 `archive/python-2.1.2` 分支。
+C++ 源码位于 `native/`，界面位于 `ui/`。主分支不再保留旧 Python 版程序、测试和依赖；历史版本与校准资料仅保存在远端 `archive/python-2.1.2` 分支。当前 Python 脚本用于开发侧的构建、打包、校验、发布和基准测试，不进入运行包。
 
 源码采用 GPL-3.0-or-later；第三方各自的许可、来源与再构建材料见 [THIRD-PARTY.md](THIRD-PARTY.md)。[问题反馈](https://github.com/lifei6671/winshun-image-compress/issues)。

@@ -1,8 +1,0 @@
-Pillow==13.0.0
-imagequant==1.1.6
-pillow-heif==1.9.0
-cffi==2.1.1
-pycparser==3.12
-PySide6-Essentials==6.12.1
-shiboken6==6.12.1
-zxing-cpp==3.2.1
