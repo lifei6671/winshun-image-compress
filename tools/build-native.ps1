@@ -61,6 +61,10 @@ Run $cmake @('--install',$BuildDir,'--prefix',"$BuildDir/stage")
 if (!$SkipTests) {
   $qtBin = if ($HostQt) { $HostQt } else { Join-Path $QtRoot 'bin' }
   $env:PATH = "$qtBin;$Dependencies/native-deps/heif/bin;$env:PATH"
+  $env:QT_PLUGIN_PATH = if ($HostQt) { $HostQt } else { Join-Path $QtRoot 'plugins' }
+  $env:QT_QPA_PLATFORM_PLUGIN_PATH = Join-Path $env:QT_PLUGIN_PATH 'platforms'
+  $env:QML_IMPORT_PATH = if ($HostQt) { Join-Path $HostQt 'qml' } else { Join-Path $QtRoot 'qml' }
+  $env:QML2_IMPORT_PATH = $env:QML_IMPORT_PATH
   Run (Join-Path (Split-Path $cmake) 'ctest.exe') @('--test-dir',$BuildDir,'--output-on-failure')
 }
 Write-Output (Join-Path $BuildDir 'stage/WinShunImageCompress.exe')

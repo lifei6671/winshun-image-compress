@@ -59,6 +59,14 @@ static QString read(const QString &path, const wchar_t *name = nullptr) {
     require(result == ERROR_SUCCESS && type == REG_SZ, "read test value");
     return QString::fromWCharArray(value.c_str());
 }
+static void write(const QString &path, const wchar_t *name, const QString &value) {
+    HKEY key = nullptr;
+    require(RegCreateKeyExW(HKEY_CURRENT_USER, path.toStdWString().c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &key, nullptr) == ERROR_SUCCESS, "create registry fixture");
+    const auto text = value.toStdWString();
+    const auto result = RegSetValueExW(key, name, 0, REG_SZ, reinterpret_cast<const BYTE *>(text.c_str()), DWORD((text.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(key);
+    require(result == ERROR_SUCCESS, "write registry fixture");
+}
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     try {
@@ -83,16 +91,78 @@ int main(int argc, char **argv) {
         require(pluginKeys.size() == 13 && pluginRoot == "Software\\Classes\\lifei.image-compress",
                 "plugin namespace unchanged");
         require(ShellMenu::install(plugin, plugin + "/App.exe", &error), "install plugin in sandbox");
+        require(ShellMenu::status(plugin, plugin + "/App.exe").value("state") == "ready", "installed menu status");
+        require(ShellMenu::status(plugin, plugin + "/Moved.exe").value("state") == "stale", "detect outdated command");
+        require(!ShellMenu::status(portable, portable + "/App.exe").value("canMaintain").toBool(), "protect another live owner");
+        const auto defaults = ShellMenu::items();
+        auto disabled = defaults[0].toObject();
+        disabled.insert("enabled", false);
+        const QJsonArray custom{defaults[3], defaults[2], disabled, defaults[1]};
+        require(ShellMenu::install(plugin, plugin + "/App.exe", &error, custom), "apply item selection and order");
+        require(read(pluginRoot + "\\shell") == "03-open 02-jpeg 02-lossy", "Explorer shell order matches selected preview order");
+        require(!exists(pluginRoot + "\\shell\\01-lossless"), "excluded command removed from registry");
+        require(ShellMenu::status(plugin, plugin + "/App.exe", custom).value("state") == "ready", "custom menu status");
+        require(ShellMenu::install(plugin, plugin + "/App.exe", &error), "repair retains registered choices");
+        require(read(pluginRoot + "\\shell") == "03-open 02-jpeg 02-lossy", "repair does not reset order");
+        require(ShellMenu::install(plugin, plugin + "/App.exe", &error, defaults), "restore default menu");
+        require(exists(pluginRoot + "\\shell\\01-lossless"), "restore brings excluded item back");
+        const auto pluginDirect = ShellMenu::directKeys();
+        require(pluginDirect.size() == 52, "four direct slots for each supported extension");
+        const auto shared = pluginKeys.first().left(pluginKeys.first().lastIndexOf('\\'));
+        write(shared, nullptr, "Other.Default");
+        write(shared + "\\OtherApp\\command", nullptr, "other-app.exe");
+        auto openTop = defaults[3].toObject(); openTop.insert("placement", "top");
+        auto smartTop = defaults[1].toObject(); smartTop.insert("placement", "top");
+        auto hiddenJpeg = defaults[2].toObject(); hiddenJpeg.insert("enabled", false);
+        const QJsonArray mixed{openTop, smartTop, defaults[0], hiddenJpeg};
+        require(ShellMenu::install(plugin, plugin + "/App.exe", &error, mixed), "register mixed menu hierarchy");
+        require(read(pluginRoot + "\\shell") == "01-lossless" && !exists(pluginRoot + "\\shell\\03-open"), "promoted commands leave submenu");
+        for (int extension = 0; extension < 13; ++extension) {
+            require(read(pluginDirect[4 * extension], L"ImageCompressVerb") == "03-open", "first direct action");
+            require(read(pluginDirect[4 * extension + 1], L"ImageCompressVerb") == "02-lossy", "second direct action");
+            require(!exists(pluginDirect[4 * extension + 2]) && !exists(pluginDirect[4 * extension + 3]), "unused direct slots absent");
+        }
+        require(ShellMenu::status(plugin, plugin + "/App.exe", mixed).value("state") == "ready", "mixed hierarchy status");
+        require(ShellMenu::install(plugin, plugin + "/App.exe", &error), "repair retains mixed hierarchy");
+        require(read(pluginDirect.first(), L"ImageCompressVerb") == "03-open", "repair keeps promoted order");
+        const QJsonArray swapped{smartTop, openTop, defaults[0], hiddenJpeg};
+        require(ShellMenu::install(plugin, plugin + "/App.exe", &error, swapped), "reorder direct actions");
+        require(read(pluginDirect.first(), L"ImageCompressVerb") == "02-lossy", "direct slot order updated");
+        QJsonArray allTop;
+        for (const auto &entry : defaults) { auto item = entry.toObject(); item.insert("placement", "top"); allTop.append(item); }
+        require(ShellMenu::install(plugin, plugin + "/App.exe", &error, allTop), "register only direct actions");
+        for (const auto &path : pluginKeys) require(!exists(path), "empty parent menu hidden");
+        require(!exists(pluginRoot + "\\shell") && ShellMenu::status(plugin, plugin + "/App.exe", allTop).value("state") == "ready", "direct-only status without empty submenu");
+        require(ShellMenu::install(plugin, plugin + "/App.exe", &error, defaults), "merge all direct actions back");
+        for (const auto &path : pluginDirect) require(!exists(path), "stale direct slots removed after merging");
+        require(read(shared) == "Other.Default" && read(shared + "\\OtherApp\\command") == "other-app.exe", "other app menu and shared default unchanged");
+        write(pluginDirect[3], L"MUIVerb", "Foreign owner");
+        const auto beforeConflict = read(pluginRoot + "\\shell");
+        require(!ShellMenu::install(plugin, plugin + "/App.exe", &error, mixed), "reject unknown direct-slot owner before modifying menus");
+        require(read(pluginRoot + "\\shell") == beforeConflict, "conflict preflight preserves existing registration");
+        require(!ShellMenu::uninstall(plugin, &error), "uninstall also protects unknown direct-slot owner");
+        require(RegDeleteTreeW(HKEY_CURRENT_USER, pluginDirect[3].toStdWString().c_str()) == ERROR_SUCCESS, "remove isolated conflict fixture");
+        const QJsonArray oneTop{openTop, defaults[0], defaults[1], defaults[2]};
+        require(ShellMenu::install(plugin, plugin + "/App.exe", &error, oneTop), "plugin direct action coexistence fixture");
         const auto originalCommand = read(pluginRoot + "\\shell\\02-lossy\\command");
         configureEdition(app, true);
         require(portableEdition(), "portable state");
         const auto portableKeys = ShellMenu::menuKeys();
+        const auto portableDirect = ShellMenu::directKeys();
         const auto portableRoot = ShellMenu::status(portable, portable + "/App.exe").value("root").toString();
         require(portableRoot == "Software\\Classes\\lifei.image-compress.portable", "portable namespace");
         for (int i = 0; i < pluginKeys.size(); ++i)
             require(pluginKeys[i] != portableKeys[i], "extension namespaces collide");
+        for (int i = 0; i < pluginDirect.size(); ++i) require(pluginDirect[i] != portableDirect[i], "direct namespaces collide");
         require(ShellMenu::install(portable, portable + "/App.exe", &error), "install portable in sandbox");
         require(ShellMenu::install(portable, portable + "/App.exe", &error), "idempotent portable install");
+        QJsonArray none;
+        for (const auto &entry : defaults) {
+            auto item = entry.toObject(); item.insert("enabled", false); none.append(item);
+        }
+        require(ShellMenu::install(portable, portable + "/App.exe", &error, none), "all unchecked removes empty parent menu");
+        require(!exists(portableRoot) && exists(pluginRoot), "all unchecked affects only its own edition");
+        require(ShellMenu::install(portable, portable + "/App.exe", &error, defaults), "restore portable after all unchecked");
         require(read(pluginRoot + "\\shell\\02-lossy\\command") == originalCommand,
                 "portable changed plugin verb");
         for (const auto &key : portableKeys) {
@@ -102,15 +172,34 @@ int main(int argc, char **argv) {
         }
         require(read(portableKeys.first(), L"MUIVerb") == QStringLiteral("图片压缩（绿色版）"),
                 "portable menu label");
+        require(ShellMenu::install(portable, portable + "/App.exe", &error, allTop), "portable direct actions");
+        require(read(portableDirect.first(), L"MUIVerb").contains(QStringLiteral("绿色版")), "portable direct label distinguishes edition");
         require(ShellMenu::uninstall(portable, &error), "uninstall portable");
         require(ShellMenu::uninstall(portable, &error), "idempotent portable uninstall");
         require(exists(pluginRoot) && read(pluginRoot + "\\shell\\02-lossy\\command") == originalCommand,
                 "portable removal changed plugin");
         for (const auto &key : portableKeys)
             require(!exists(key), "portable extension survived uninstall");
+        for (const auto &key : portableDirect) require(!exists(key), "portable direct action survived uninstall");
+        require(exists(pluginDirect.first()), "portable uninstall preserves plugin direct actions");
         configureEdition(app, false);
         require(ShellMenu::uninstall(plugin, &error), "uninstall plugin sandbox");
         require(!exists(pluginRoot), "plugin sandbox not removed");
+        require(ShellMenu::status(plugin, plugin + "/App.exe").value("state") == "absent", "uninstalled menu status");
+        const auto legacy = scratch.filePath("lifei.image-compress"), current = scratch.filePath("lifei6671.image-compress");
+        require(QDir().mkpath(legacy + "/assets") && QDir().mkpath(current + "/assets"), "migration fixture directories");
+        for (const auto &root : {legacy, current}) for (const auto &name : {"App.exe", "assets/image-compress-v2.ico"}) {
+            QFile file(root + "/" + name);
+            require(file.open(QIODevice::WriteOnly), "migration fixture file");
+            file.write("fixture");
+        }
+        require(ShellMenu::install(legacy, legacy + "/App.exe", &error), "install legacy");
+        require(!ShellMenu::install(current, current + "/App.exe", &error), "must not adopt a live legacy installation");
+        require(QDir(legacy).removeRecursively(), "remove this test's legacy fixture");
+        require(ShellMenu::status(current, current + "/App.exe").value("state") == "stale", "removed legacy is repairable");
+        require(ShellMenu::install(current, current + "/App.exe", &error), "repair removed legacy installation");
+        require(ShellMenu::status(current, current + "/App.exe").value("state") == "ready", "migrated menu status");
+        require(ShellMenu::uninstall(current, &error), "remove migrated menu");
         std::cout << "Edition state and portable/plugin menus coexist without changing live registry\n";
         return 0;
     } catch (const std::exception &e) {

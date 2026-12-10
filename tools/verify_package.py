@@ -3,12 +3,14 @@ import argparse
 import hashlib
 import json
 import os
+import queue
 from pathlib import Path
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import zipfile
 import zlib
 
@@ -48,6 +50,56 @@ def fixture(path):
                      +chunk(b"IDAT", zlib.compress(pixels, 0))+chunk(b"IEND", b""))
 
 
+def smoke_settings(root, work, env):
+    """Exercise the resident settings entry and host hotkey handshake."""
+    data = work/"settings-data"
+    data.mkdir()
+    (data/"plugin-settings.json").write_text('{"openShortcut":"Ctrl+Alt+I"}', encoding="utf-8")
+    process = subprocess.Popen([str(root/"WinShunImageCompress.exe")], cwd=work, env=env,
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, encoding="utf-8")
+    lines = queue.Queue()
+    reader = threading.Thread(target=lambda: [lines.put(line) for line in process.stdout], daemon=True)
+    reader.start()
+
+    def send(message):
+        process.stdin.write(json.dumps({"jsonrpc": "2.0", **message})+"\n")
+        process.stdin.flush()
+
+    def receive():
+        try:
+            return json.loads(lines.get(timeout=10))
+        except queue.Empty as error:
+            raise RuntimeError("Settings protocol timed out") from error
+
+    try:
+        send({"id": 1, "method": "initialize", "params": {
+            "dataDir": str(data), "theme": "dark", "capabilities": {"hostHotkeys": True}}})
+        assert receive().get("id") == 1, "initialize response"
+        reserved, registration = receive(), receive()
+        assert reserved["method"] == "winshun/hotkeys", reserved
+        assert registration["params"] == {"name": "register_hotkeys", "arguments": {"keys": ["Ctrl+Alt+I"]}}, registration
+        send({"id": registration["id"], "result": {"errors": {"Ctrl+Alt+I": 1409}}})
+        for identifier in (2, 3):
+            send({"id": identifier, "method": "showSettings", "params": {}})
+            response = receive()
+            assert response == {"jsonrpc": "2.0", "id": identifier, "result": {}}, response
+        send({"method": "appearance", "params": {"theme": "light"}})
+        send({"id": 4, "method": "shutdown", "params": {}})
+        assert receive().get("id") == 4, "shutdown response"
+        assert process.wait(timeout=10) == 0, "clean settings shutdown"
+        errors = process.stderr.read()
+        assert "QQmlApplicationEngine failed" not in errors and "ReferenceError" not in errors and "TypeError" not in errors, errors
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=10)
+        reader.join(timeout=2)
+        process.stdin.close()
+        process.stdout.close()
+        process.stderr.close()
+
+
 def smoke_native(root, work, host, ci):
     env = {k:v for k,v in os.environ.items()
            if not k.upper().startswith(("QT_", "QML", "PYTHON", "WS_QT"))}
@@ -85,6 +137,7 @@ def smoke_native(root, work, host, ci):
         raise ValueError(f"Native QML queue or screenshot failed: {actual}")
     if hashlib.sha256(source.read_bytes()).digest()!=initial:
         raise ValueError("Source image was modified")
+    smoke_settings(root, work, env)
 
 
 def verify(package, registry, smoke=True, host_qt=None, qt_sdk=None):
@@ -108,6 +161,8 @@ def verify(package, registry, smoke=True, host_qt=None, qt_sdk=None):
             if hashlib.sha256(archive.read(path)).hexdigest()!=digest:
                 raise ValueError(f"Archive digest mismatch: {path}")
             name = Path(path).name.lower()
+            if name.endswith((".ttf", ".otf", ".ttc", ".otc", ".woff", ".woff2")):
+                raise ValueError(f"Plugin fonts must come from the WinShun host: {path}")
             if name.startswith(("qt6","pyside","python3")) or name.endswith((".py",".pyc",".pyd")):
                 raise ValueError(f"Unexpected runtime dependency: {path}")
         if smoke:

@@ -22,7 +22,9 @@ def build(stage, output, dependencies):
     files = {name: ROOT/name for name in cli}
     for name in ("plugin.json", "README.md", "ENGINE.md", "RELEASE.md", "NATIVE-MIGRATION.md", "CHANGELOG.md",
                  "LICENSE", "THIRD-PARTY.md", "COPYRIGHT-libimagequant",
-                 "assets/image-compress-v2.ico", "assets/image-compress.png", "ui/Main.qml"):
+                 "LICENSE-WinShun-SDK.txt",
+                 "assets/image-compress-v2.ico", "assets/image-compress.png", "ui/Main.qml", "ui/Settings.qml", "ui/WindowChrome.qml", "ui/AppButton.qml", "ui/AppFieldSurface.qml",
+                 "ui/UiTheme.qml", "ui/AppComboBox.qml", "ui/AppCheckIndicator.qml", "ui/AppScrollBar.qml", "ui/AppToolTip.qml", "ui/ImageViewer.qml"):
         files[name] = ROOT/name
     for name in (exe, "ImageCompressApp.dll", *lock["heif_runtime"]):
         files[name] = stage/name

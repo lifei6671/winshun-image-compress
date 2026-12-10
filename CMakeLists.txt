@@ -34,7 +34,7 @@ target_include_directories(compression PUBLIC native)
 target_link_libraries(compression PUBLIC Qt6::Core Qt6::Gui ZXing::ZXing avif
     WebP::webp WebP::webpdemux WebP::libwebpmux TIFF::TIFF JPEG::JPEG GIF::GIF ZLIB::ZLIB lcms2::lcms2 heif imagequant)
 
-add_library(ImageCompressApp SHARED native/main.cpp native/desktop_ui.cpp native/shell_menu.cpp)
+add_library(ImageCompressApp SHARED native/main.cpp native/desktop_ui.cpp native/shell_menu.cpp native/settings_ui.cpp)
 set_target_properties(ImageCompressApp PROPERTIES AUTOMOC ON)
 target_link_libraries(ImageCompressApp PRIVATE compression Qt6::Qml Qt6::Quick shell32 advapi32 ole32 user32 dwmapi uuid)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/icon.rc"
@@ -68,4 +68,13 @@ if(BUILD_TESTING)
     target_include_directories(edition_tests PRIVATE native)
     target_link_libraries(edition_tests PRIVATE Qt6::Core shell32 advapi32)
     add_test(NAME edition_tests COMMAND edition_tests)
+    add_executable(settings_tests native/settings_tests.cpp native/settings_ui.cpp native/shell_menu.cpp native/desktop_ui.cpp)
+    set_target_properties(settings_tests PROPERTIES AUTOMOC ON)
+    target_include_directories(settings_tests PRIVATE native)
+    target_link_libraries(settings_tests PRIVATE compression Qt6::Quick Qt6::Qml shell32 advapi32 user32 dwmapi ole32 uuid)
+    add_test(NAME settings_tests COMMAND settings_tests)
+    add_test(NAME settings_window_tests COMMAND settings_tests --window "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/settings-ui-check")
+    # This test exercises HWND state; keep the other CI checks offscreen.
+    set_tests_properties(settings_window_tests PROPERTIES TIMEOUT 20
+        ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QUICK_BACKEND=software")
 endif()

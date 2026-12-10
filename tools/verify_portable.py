@@ -141,6 +141,9 @@ def smoke(root, work, env):
     value = run(root,["--self-test",work/"ui"],env)
     if value.get("self_test")!="passed" or (work/"ui/window.png").stat().st_size<256:
         raise ValueError("Actual portable QML queue or screenshot failed")
+    font = json.loads((root/"tools/portable-font.lock.json").read_bytes())
+    if value.get("ui_font_family") != font["family"]:
+        raise ValueError("Portable UI fell back to a different font: " + str(value))
 
 
 def verify(package):
@@ -175,6 +178,10 @@ def verify(package):
         if (root/"WinShunImageCompress.exe").exists() or (root/"plugin.json").exists():
             raise ValueError("Standalone package must not contain a plugin launcher/manifest")
         lock = json.loads((root/"tools/portable-deps.lock.json").read_bytes())
+        font_lock = json.loads((root/"tools/portable-font.lock.json").read_bytes())
+        for name, record in font_lock["files"].items():
+            if hashlib.sha256((root/name).read_bytes()).hexdigest() != record["sha256"]:
+                raise ValueError("Bundled font or legal notice differs from its lock: " + name)
         env = clean_environment(work)
         runtime_info(root,env)
         qt_names = {Path(name).name.lower() for name in lock["qt_files"] if name.endswith(".dll")}
@@ -187,6 +194,16 @@ def verify(package):
         runtime_info(relocated,env)
         second = work/"relocated-output";second.mkdir()
         smoke(relocated,second,env)
+        font_file = relocated/"fonts/AlibabaPuHuiTi-3-55-Regular.ttf"
+        disabled_font = font_file.with_suffix(".disabled")
+        font_file.rename(disabled_font)
+        try:
+            failure = subprocess.run([str(relocated/"ImageCompress.exe"),"--self-test",str(work/"missing-font")],
+                                     env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=10)
+            if failure.returncode != 1 or "字体" not in failure.stdout.decode("utf8", "replace"):
+                raise ValueError("Missing portable font must fail instead of borrowing a host font")
+        finally:
+            disabled_font.rename(font_file)
         missing = relocated/"runtime-disabled"
         (relocated/"runtime").rename(missing)
         try:
@@ -202,6 +219,7 @@ def verify(package):
     return {"portable_check":"passed","version":manifest["version"],"bytes":package.stat().st_size,
             "sha256":hashlib.sha256(package.read_bytes()).hexdigest(),"private_modules":private_modules,
             "default_gui_visible":True,"local_data":True,"five_formats":True,"real_qml":True,
+            "ui_font_family":font_lock["family"],"bundled_font_verified":True,"missing_font_rejected":True,
             "relocated_unicode_path":True,"missing_runtime_rejected":True}
 
 

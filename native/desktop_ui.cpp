@@ -1,6 +1,8 @@
 #include "desktop_ui.h"
 #include "tasks.h"
 #include "application_mode.h"
+#include "window_frame.h"
+#include "codec_io.h"
 
 #include <QCoreApplication>
 #include <QDesktopServices>
@@ -15,7 +17,12 @@
 #include <QJsonDocument>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QProcessEnvironment>
 #include <QQuickWindow>
+#include <QQuickImageProvider>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QDebug>
 #include <QSaveFile>
 #include <QTimer>
 #include <QUrl>
@@ -35,6 +42,39 @@
 #include <shlobj.h>
 #include <wrl/client.h>
 #endif
+
+class PreviewImageProvider final : public QQuickImageProvider {
+public:
+    PreviewImageProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+    QUrl setFile(const QString &file) {
+        QMutexLocker lock(&mMutex);
+        mId = QUuid::createUuid().toString(QUuid::Id128);
+        mFile = file;
+        return QUrl(QStringLiteral("image://converted/") + mId);
+    }
+    QImage requestImage(const QString &id, QSize *size, const QSize &) override {
+        QString path;
+        {
+            QMutexLocker lock(&mMutex);
+            if (id != mId) return {};
+            path = mFile;
+        }
+        try {
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly)) throw std::runtime_error(file.errorString().toUtf8().constData());
+            // Use the conversion engine's same 128 MiB input bound and codecs.
+            const auto pixels = codec::displayed(codec::decode(file.read(128 * 1024 * 1024 + 1)));
+            if (size) *size = pixels.size();
+            return pixels;
+        } catch (const std::exception &error) {
+            qWarning().noquote() << "图片预览失败：" << QString::fromUtf8(error.what());
+            return {};
+        }
+    }
+private:
+    QMutex mMutex;
+    QString mId, mFile;
+};
 
 namespace {
 const QSet<QString> extensions = {"png", "jpg", "jpeg", "jfif", "webp", "avif", "heic", "heif", "bmp", "tif", "tiff", "gif", "ico"};
@@ -144,8 +184,8 @@ DesktopController::DesktopController(compress::NativeTask *task, const QString &
     : QObject(parent), mTask(task), mStateDir(stateDir), mResourceRoot(resourceRoot), mRows(this) {
     QFile file(QDir(mStateDir).filePath("appearance.json"));
     if (file.open(QIODevice::ReadOnly)) {
-        const auto appearance = QJsonDocument::fromJson(file.readAll()).object();
-        if (!appearance.isEmpty()) mDark = appearance.value("theme").toString("dark") != "light";
+        mAppearance = QJsonDocument::fromJson(file.readAll()).object();
+        if (!mAppearance.isEmpty()) mDark = mAppearance.value("theme").toString("dark") != "light";
     }
     if (mTask) {
         connect(mTask, &compress::NativeTask::finished, this, [this](const compress::Result &value) { complete(value, {}); });
@@ -170,15 +210,23 @@ bool DesktopController::load(QString *error, bool visible) {
     // PNG is built into QtGui; the shared host does not promise a qico image plugin.
     const QIcon icon(QDir(mResourceRoot).filePath("assets/image-compress.png"));
     QGuiApplication::setWindowIcon(icon);
-    const QString fontFile = QDir(qEnvironmentVariable("LOCALAPPDATA")).filePath("Programs/WinShun/fonts/AlibabaPuHuiTi-3-55-Regular.ttf");
+    const QString fontFile = portableEdition()
+        ? QDir(mResourceRoot).filePath("fonts/AlibabaPuHuiTi-3-55-Regular.ttf")
+        : QDir(QProcessEnvironment::systemEnvironment().value("WS_QT_DIR",
+              QDir(qEnvironmentVariable("LOCALAPPDATA")).filePath("Programs/WinShun")))
+              .filePath("fonts/AlibabaPuHuiTi-3-55-Regular.ttf");
     QString family = QStringLiteral("Microsoft YaHei UI");
-    if (!portableEdition() && QFileInfo(fontFile).isFile()) {
-        const auto id = QFontDatabase::addApplicationFont(fontFile);
-        const auto families = QFontDatabase::applicationFontFamilies(id);
-        if (!families.isEmpty()) family = families.first();
+    const auto families = QFontDatabase::applicationFontFamilies(QFontDatabase::addApplicationFont(fontFile));
+    if (!families.isEmpty()) family = families.first();
+    else if (portableEdition()) {
+        if (error) *error = QStringLiteral("无法加载独立版界面字体，请完整解压后重试：") + fontFile;
+        return false;
     }
-    QFont font(family); font.setPixelSize(14); QGuiApplication::setFont(font);
+    mDefaultFontFamily = family;
+    applyUiFont();
     mQml = std::make_unique<QQmlApplicationEngine>();
+    mPreviewProvider = new PreviewImageProvider;
+    mQml->addImageProvider(QStringLiteral("converted"), mPreviewProvider);
 #ifdef Q_OS_WIN
     // The bootstrap updates the Win32 environment before this DLL is loaded.
     // Read it directly: the CRT environment can predate those updates.
@@ -197,10 +245,11 @@ bool DesktopController::load(QString *error, bool visible) {
     mQml->load(QUrl::fromLocalFile(QDir(mResourceRoot).filePath("ui/Main.qml")));
     if (mQml->rootObjects().isEmpty() || !(mWindow = qobject_cast<QQuickWindow *>(mQml->rootObjects().first()))) {
         if (error) *error = QStringLiteral("无法加载图片工具的 Qt 界面");
-        mQml.reset(); return false;
+        mQml.reset(); mPreviewProvider = nullptr; return false;
     }
+    mPreviewWindow = mWindow->findChild<QQuickWindow *>(QStringLiteral("imagePreviewWindow"));
     mWindow->setIcon(icon);
-    mWindow->setProperty("font", QVariant::fromValue(font));
+    mWindow->setProperty("font", QVariant::fromValue(QGuiApplication::font()));
     connect(mWindow, &QWindow::visibleChanged, this, [this](bool isVisible) {
         if (!isVisible && mClosing && !mClosedEmitted) { mClosedEmitted = true; emit closed(); }
     });
@@ -217,7 +266,7 @@ void DesktopController::dispose() {
     if (mDisposed) return;
     mDisposed = true; mClosing = true; mPending.clear();
     if (mTask && mTask->busy()) mTask->cancel();
-    mQml.reset(); mWindow = nullptr;
+    mQml.reset(); mWindow = nullptr; mPreviewWindow = nullptr; mPreviewProvider = nullptr;
 }
 QString DesktopController::outputFormat() const { return mMode == "jpeg" ? QStringLiteral("jpg") : mFormat; }
 void DesktopController::setMode(const QString &value) {
@@ -297,6 +346,14 @@ void DesktopController::openFolder() {
     const QString directory = QFileInfo(item->result ? item->result->output : item->path).absolutePath();
     if (!QDesktopServices::openUrl(QUrl::fromLocalFile(directory))) setNotice(QStringLiteral("无法打开输出文件夹：") + directory);
 }
+void DesktopController::openImage(const QString &id) {
+    const auto *item = mRows.entry(id);
+    if (!item || !mPreviewProvider || mDisposed || mClosing) return;
+    const QString path = item->result ? item->result->output : item->path;
+    if (!QFileInfo(path).isFile()) { setNotice(QStringLiteral("图片文件不存在：") + path); return; }
+    emit imagePreviewRequested(mPreviewProvider->setFile(path), QFileInfo(path).fileName());
+    caption();
+}
 void DesktopController::start() {
     if (mClosing || mDisposed) return;
     try {
@@ -363,22 +420,29 @@ void DesktopController::finishClose() {
 }
 void DesktopController::applyAppearance(const QJsonObject &appearance) {
     if (mDisposed) return;
+    mAppearance = appearance;
     mDark = appearance.value("theme").toString("dark") != "light";
+    if (!mDefaultFontFamily.isEmpty()) applyUiFont();
     emit appearanceChanged(); caption();
     QSaveFile file(QDir(mStateDir).filePath("appearance.json"));
     if (!QDir().mkpath(mStateDir) || !file.open(QIODevice::WriteOnly) ||
-        file.write(QJsonDocument(QJsonObject{{"theme", mDark ? "dark" : "light"}}).toJson(QJsonDocument::Compact)) < 0 || !file.commit())
+        file.write(QJsonDocument(mAppearance).toJson(QJsonDocument::Compact)) < 0 || !file.commit())
         setNotice(QStringLiteral("无法保存主题设置：") + file.errorString());
 }
+void DesktopController::applyUiFont() {
+    const auto requested = mAppearance.value("resolvedUiFont").toString().trimmed();
+    const auto family = !requested.isEmpty() && QFontDatabase::families().contains(requested, Qt::CaseInsensitive)
+        ? requested : mDefaultFontFamily;
+    QFont font(family);
+    font.setPixelSize(14);
+    font.setHintingPreference(QFont::PreferVerticalHinting);
+    font.setStyleStrategy(QFont::StyleStrategy(font.styleStrategy() | QFont::NoSubpixelAntialias));
+    QGuiApplication::setFont(font);
+    if (mWindow) mWindow->setProperty("font", QVariant::fromValue(font));
+}
 void DesktopController::caption() {
-#ifdef Q_OS_WIN
-    if (!mWindow) return;
-    const HWND handle = reinterpret_cast<HWND>(mWindow->winId());
-    const DWORD dark = mDark ? 1 : 0, background = mDark ? 0x191919 : 0xF9F9F9, text = mDark ? 0xEEEEEE : 0x202020;
-    DwmSetWindowAttribute(handle, 20, &dark, sizeof(dark));
-    DwmSetWindowAttribute(handle, 35, &background, sizeof(background));
-    DwmSetWindowAttribute(handle, 36, &text, sizeof(text));
-#endif
+    applyWindowFrame(mWindow, mAppearance, mDark);
+    if (mPreviewWindow && mPreviewWindow->isVisible()) applyWindowFrame(mPreviewWindow, mAppearance, mDark);
 }
 QStringList DesktopController::choosePaths(bool folder, const QString &title, const QString &initial) {
     if (mClosing || mDisposed) return {};
