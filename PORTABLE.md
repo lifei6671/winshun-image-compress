@@ -1,6 +1,6 @@
 # 图片压缩绿色版
 
-面向 Windows x64。完整解压 `ImageCompress-3.1.1-windows-x64-portable.zip`，双击 `ImageCompress.exe` 使用，不需要 Win顺、Python、单独安装 Qt 或 VC++ 运行库。
+面向 Windows x64。完整解压 `ImageCompress-3.1.2-windows-x64-portable.zip`，双击 `ImageCompress.exe` 使用，不需要 Win顺、Python、单独安装 Qt 或 VC++ 运行库。
 
 ## 使用
 
@@ -34,7 +34,7 @@ PNG、JPEG、WebP、AVIF、HEIC/HEIF、TIFF、GIF、BMP、ICO 的能力和保护
 ```powershell
 ./tools/build-native.ps1 -Dependencies C:/BuildCache/winshun-image
 python -B tools/portable-package.py --stage build/native/stage --dependencies C:/BuildCache/winshun-image --qt-sdk C:/BuildCache/winshun-image/qt --output dist
-python -B tools/verify_portable.py dist/ImageCompress-3.1.1-windows-x64-portable.zip
+python -B tools/verify_portable.py dist/ImageCompress-3.1.2-windows-x64-portable.zip
 python -B tools/portable-sources.py --output dist/portable-sources
 ```
 

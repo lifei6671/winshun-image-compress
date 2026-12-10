@@ -19,10 +19,10 @@ class ReleaseTests(unittest.TestCase):
         self.dist=self.root/"dist"
         self.dist.mkdir()
         (self.root/"plugin.json").write_text(json.dumps({
-            "id":"image.compress","version":"3.1.1","name":"Image compressor","minWinShun":"0.23.0"
+            "id":"lifei6671.image-compress","version":"3.1.2","name":"Image compressor","minWinShun":"0.23.0"
         }),encoding="utf-8")
         self.env=patch.dict(os.environ,GH_REPO="lifei6671/winshun-image-compress",
-                            GITHUB_REF_TYPE="tag",GITHUB_REF_NAME="v3.1.1")
+                            GITHUB_REF_TYPE="tag",GITHUB_REF_NAME="v3.1.2")
         self.env.start()
         self.addCleanup(self.env.stop)
         source_check=patch("tools.fetch_sources.verify_sources")
@@ -36,7 +36,7 @@ class ReleaseTests(unittest.TestCase):
         self.addCleanup(self.patcher.stop)
 
     def inputs(self):
-        for name in ("image.compress-3.1.1.wsplugin","ImageCompress-3.1.1-windows-x64-portable.zip","image.compress-3.1.1-source.zip"):
+        for name in ("lifei6671.image-compress-3.1.2.wsplugin","ImageCompress-3.1.2-windows-x64-portable.zip","lifei6671.image-compress-3.1.2-source.zip"):
             (self.dist/name).write_bytes(b"test artifact")
         (self.dist/"SOURCE-COMMIT.txt").write_text("a"*40,encoding="utf-8")
         (self.dist/"sources").mkdir()
@@ -53,7 +53,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_different_existing_package_is_never_overwritten(self):
         self.inputs()
-        name="image.compress-3.1.1.wsplugin"
+        name="lifei6671.image-compress-3.1.2.wsplugin"
         calls=[]
         def gh(args,**kwargs):
             calls.append(args)
@@ -122,7 +122,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_missing_portable_runtime_stops_before_remote_changes(self):
         self.inputs()
-        (self.dist/"ImageCompress-3.1.1-windows-x64-portable.zip").unlink()
+        (self.dist/"ImageCompress-3.1.2-windows-x64-portable.zip").unlink()
         with patch.object(release.subprocess,"check_output",return_value=release.REGISTRY_COMMIT), patch.object(release.subprocess,"run") as run:
             with self.assertRaisesRegex(SystemExit,"Missing"):
                 release.publish(self.dist,self.root)
@@ -146,12 +146,12 @@ class ReleaseTests(unittest.TestCase):
                 uploaded.append(Path(args[-1]).name)
             if args[1:3]==["release","edit"]:
                 published.append(args)
-                self.assertIn("ImageCompress-3.1.1-windows-x64-portable.zip",uploaded)
-                self.assertIn("image.compress-3.1.1.wsplugin",uploaded)
-                self.assertIn("image.compress-3.1.1-third-party-sources.zip",uploaded)
+                self.assertIn("ImageCompress-3.1.2-windows-x64-portable.zip",uploaded)
+                self.assertIn("lifei6671.image-compress-3.1.2.wsplugin",uploaded)
+                self.assertIn("lifei6671.image-compress-3.1.2-third-party-sources.zip",uploaded)
             return subprocess.CompletedProcess(args,0,"")
         def output(args,**kwargs):
-            return release.REGISTRY_COMMIT if args[0]=="git" else '{"id":"image.compress"}'
+            return release.REGISTRY_COMMIT if args[0]=="git" else '{"id":"lifei6671.image-compress"}'
         for length in (40,64):
             with self.subTest(commit_length=length):
                 (self.dist/"SOURCE-COMMIT.txt").write_text("a"*length,encoding="utf8")
@@ -161,10 +161,10 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("dependency-source.tar.gz",uploaded)
         self.assertNotIn("qt-source.tar.xz",uploaded)
         self.assertIn("SHA256SUMS.txt",uploaded)
-        self.assertEqual(set(uploaded),{"image.compress-3.1.1.wsplugin",
-                         "ImageCompress-3.1.1-windows-x64-portable.zip",
-                         "image.compress-3.1.1-source.zip","SOURCE-COMMIT.txt",
-                         "image.compress-3.1.1-third-party-sources.zip","SHA256SUMS.txt"})
+        self.assertEqual(set(uploaded),{"lifei6671.image-compress-3.1.2.wsplugin",
+                         "ImageCompress-3.1.2-windows-x64-portable.zip",
+                         "lifei6671.image-compress-3.1.2-source.zip","SOURCE-COMMIT.txt",
+                         "lifei6671.image-compress-3.1.2-third-party-sources.zip","SHA256SUMS.txt"})
         sums=(self.dist/"SHA256SUMS.txt").read_text(encoding="utf8")
         self.assertEqual(len(sums.splitlines()),5)
         self.assertNotIn("dependency-source.tar.gz",sums)

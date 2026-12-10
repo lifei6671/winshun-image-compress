@@ -1,9 +1,9 @@
 {
   "$schema": "https://raw.githubusercontent.com/LingCore/WinShun-plugins/main/schema/plugin.schema.json",
   "manifest": 1,
-  "id": "image.compress",
+  "id": "lifei6671.image-compress",
   "name": "图片压缩与格式转换",
-  "version": "3.1.1",
+  "version": "3.1.2",
   "description": "本地智能压缩与格式转换，逐张检查画质，保留原图",
   "author": "Image Compress",
   "license": "GPL-3.0-or-later",
