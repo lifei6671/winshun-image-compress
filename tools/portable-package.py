@@ -15,6 +15,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = ROOT/"tools/portable-deps.lock.json"
+FONT_LOCK = ROOT/"tools/portable-font.lock.json"
 
 
 def digest(path):
@@ -30,6 +31,16 @@ def check(path, expected):
 def copy(source, target):
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, target)
+
+
+def ui_font(cache, target):
+    """Only the standalone distribution carries the unmodified host-matching font."""
+    lock = json.loads(FONT_LOCK.read_bytes())
+    fetch = runpy.run_path(str(ROOT/"tools/prepare-native.py"))["fetch"]
+    cache.mkdir(parents=True, exist_ok=True)
+    for destination, record in lock["files"].items():
+        copy(fetch(cache, record), target/destination)
+    copy(FONT_LOCK, target/"tools/portable-font.lock.json")
 
 
 def qt_runtime(qt, target, app, lock):
@@ -159,6 +170,7 @@ def build(stage, output, dependencies, qt, launcher=None, source_cache=None, red
         if (ROOT/"PORTABLE-VALIDATION.md").is_file():
             copy(ROOT/"PORTABLE-VALIDATION.md", app/"PORTABLE-VALIDATION.md")
         copy(LOCK, app/"tools/portable-deps.lock.json")
+        ui_font(dependencies/"portable-fonts", app)
         (app/"qt.conf").write_bytes(b"[Paths]\nPrefix=runtime\nLibraries=.\nPlugins=.\nQmlImports=qml\n")
         qt_runtime(qt, app/"runtime", app/"ImageCompressApp.dll", lock)
         compiler_runtime(dependencies, redist, app/"runtime", lock)

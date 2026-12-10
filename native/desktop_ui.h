@@ -9,11 +9,13 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVector>
+#include <QUrl>
 #include <memory>
 #include <optional>
 
 class QQmlApplicationEngine;
 class QQuickWindow;
+class PreviewImageProvider;
 namespace compress { class NativeTask; }
 
 struct ImageEntry {
@@ -49,6 +51,7 @@ class DesktopController final : public QObject {
     Q_PROPERTY(QString outputDir READ outputDir WRITE setOutputDir NOTIFY settingsChanged)
     Q_PROPERTY(bool autoDrop READ autoDrop WRITE setAutoDrop NOTIFY settingsChanged)
     Q_PROPERTY(bool dark READ dark NOTIFY appearanceChanged)
+    Q_PROPERTY(QJsonObject appearance READ appearance NOTIFY appearanceChanged)
     Q_PROPERTY(QString notice READ notice NOTIFY stateChanged)
     Q_PROPERTY(int count READ count NOTIFY stateChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)
@@ -75,6 +78,7 @@ public:
     QString outputDir() const { return mOutput; }
     bool autoDrop() const { return mAuto; }
     bool dark() const { return mDark; }
+    QJsonObject appearance() const { return mAppearance; }
     QString notice() const { return mNotice; }
     int count() const { return mRows.rowCount(); }
     bool busy() const;
@@ -94,6 +98,7 @@ public slots:
     void pickOutput();
     void select(const QString &id, bool extend = false);
     void openFolder();
+    void openImage(const QString &id);
     void start();
     void stop();
     void clear();
@@ -104,6 +109,7 @@ signals:
     void appearanceChanged();
     void selectionChanged();
     void closed();
+    void imagePreviewRequested(const QUrl &source, const QString &title);
 private:
     struct Work { QString id; compress::Options options; };
     void setNotice(const QString &);
@@ -113,14 +119,19 @@ private:
     void complete(const std::optional<compress::Result> &, const QString &error);
     void finishClose();
     void caption();
+    void applyUiFont();
     QStringList choosePaths(bool folder, const QString &title, const QString &initial = {});
     QPointer<compress::NativeTask> mTask;
     QString mStateDir, mResourceRoot;
     ImageRows mRows;
     std::unique_ptr<QQmlApplicationEngine> mQml;
     QPointer<QQuickWindow> mWindow;
+    QPointer<QQuickWindow> mPreviewWindow;
+    PreviewImageProvider *mPreviewProvider = nullptr; // Owned by mQml.
     QQueue<Work> mPending;
     QString mCurrent, mMode = QStringLiteral("smart"), mFormat = QStringLiteral("auto"), mOutput, mNotice;
+    QString mDefaultFontFamily;
+    QJsonObject mAppearance;
     QStringList mSelected;
     int mQuality = 80;
     bool mAuto = true, mDark = true, mClosing = false, mDisposed = false;

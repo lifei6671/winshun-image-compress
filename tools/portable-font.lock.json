@@ -1,0 +1,16 @@
+{
+  "family": "Alibaba PuHuiTi 3.0",
+  "upstream_commit": "93ac33bd622ede968489ae28e134b884baa45f0a",
+  "files": {
+    "fonts/AlibabaPuHuiTi-3-55-Regular.ttf": {
+      "file": "AlibabaPuHuiTi-3-55-Regular.ttf",
+      "sha256": "be33bc8d45ced30fa5c542f6f056565baf85003d4e079522110d76016f8a04e2",
+      "url": "https://raw.githubusercontent.com/LingCore/WinShun/93ac33bd622ede968489ae28e134b884baa45f0a/resources/fonts/AlibabaPuHuiTi-3-55-Regular.ttf"
+    },
+    "third_party/fonts/AlibabaPuHuiTi-3/LICENSE.txt": {
+      "file": "AlibabaPuHuiTi-3-LICENSE.txt",
+      "sha256": "86eb8749208d93c6700582be4db45fe52802aa9724ee47645345b494a69fcb14",
+      "url": "https://raw.githubusercontent.com/LingCore/WinShun/93ac33bd622ede968489ae28e134b884baa45f0a/resources/fonts/LICENSE.txt"
+    }
+  }
+}

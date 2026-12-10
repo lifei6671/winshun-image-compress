@@ -6,24 +6,51 @@ ApplicationWindow {
     id: win
     objectName: "imageToolWindow"
     width: 800
-    height: 640
+    height: 688
     minimumWidth: 680
-    minimumHeight: 540
+    minimumHeight: 588
     visible: false
+    flags: Qt.Window | Qt.FramelessWindowHint
     title: "图片压缩与格式转换"
-    readonly property bool darkMode: backend.dark
-    readonly property color page: darkMode ? "#191919" : "#f9f9f9"
-    readonly property color surface: darkMode ? "#222222" : "#ffffff"
-    readonly property color control: darkMode ? "#2a2a2a" : "#f0f0f0"
-    readonly property color hover: darkMode ? "#313131" : "#e8e8e8"
-    readonly property color line: darkMode ? "#3a3a3a" : "#d9d9d9"
-    readonly property color ink: darkMode ? "#eeeeee" : "#202020"
-    readonly property color muted: darkMode ? "#b4b4b4" : "#646464"
-    readonly property color accent: "#f76b15"
-    readonly property color success: darkMode ? "#3dd68c" : "#218358"
-    readonly property color error: darkMode ? "#ff9592" : "#ce2c31"
+    UiTheme { id: uiTheme; appearance: backend.appearance }
+    readonly property var look: uiTheme.look
+    readonly property bool darkMode: uiTheme.darkMode
+    readonly property int sizeStep: uiTheme.sizeStep
+    readonly property int bodySize: uiTheme.bodySize
+    readonly property int captionSize: uiTheme.captionSize
+    readonly property int displaySize: uiTheme.displaySize
+    readonly property int controlHeight: uiTheme.controlHeight
+    readonly property bool tactile: uiTheme.tactile
+    readonly property bool rounded: uiTheme.rounded
+    readonly property real controlRadius: uiTheme.controlRadius
+    readonly property real cardRadius: uiTheme.cardRadius
+    readonly property color page: uiTheme.page
+    readonly property color surface: uiTheme.surface
+    readonly property color control: uiTheme.control
+    readonly property color hover: uiTheme.hover
+    readonly property color line: uiTheme.line
+    readonly property color controlEdge: uiTheme.controlEdge
+    readonly property color ink: uiTheme.ink
+    readonly property color muted: uiTheme.muted
+    readonly property color faint: uiTheme.faint
+    readonly property color accent: uiTheme.accent
+    readonly property color accentFill: uiTheme.accentFill
+    readonly property color accentText: uiTheme.accentText
+    readonly property color textSelection: uiTheme.textSelection
+    readonly property color danger: uiTheme.danger
+    readonly property color success: uiTheme.success
+    readonly property real disabledOpacity: uiTheme.disabledOpacity
+    readonly property int menuItemHeight: uiTheme.menuItemHeight
+    readonly property int menuPadding: uiTheme.menuPadding
+    readonly property real menuRadius: uiTheme.menuRadius
+    readonly property real menuItemRadius: uiTheme.menuItemRadius
+    readonly property color menuBackground: uiTheme.menuBackground
+    readonly property color menuHover: uiTheme.menuHover
+    readonly property color menuEdge: uiTheme.menuEdge
+    function tone(name, fallback) { return uiTheme.tone(name, fallback) }
+    readonly property color error: danger
     color: page
-    font.pixelSize: 14
+    font.pixelSize: bodySize
     palette.window: page
     palette.windowText: ink
     palette.button: control
@@ -31,81 +58,48 @@ ApplicationWindow {
     palette.base: surface
     palette.text: ink
     palette.highlight: accent
-    palette.highlightedText: "#ffffff"
+    palette.highlightedText: darkMode ? "#202020" : "#ffffff"
     palette.mid: line
     palette.dark: line
     onClosing: function(event) {
         if (!backend.canClose) {
             event.accepted = false
-            backend.close()
+            Qt.callLater(() => backend.close())
         }
     }
 
-    component ActionButton: Button {
-        id: button
-        property bool primary: false
-        implicitHeight: 34
-        horizontalPadding: 14
-        font.pixelSize: 14
-        background: Rectangle {
-            radius: 4
-            color: !button.enabled ? win.control : button.primary ? win.accent : button.hovered ? win.hover : win.control
-            border.width: button.activeFocus ? 0.5 : 0
-            border.color: win.accent
-            opacity: button.enabled ? 1 : 0.55
-        }
-        contentItem: Text {
-            text: button.text
-            font: button.font
-            color: button.enabled ? (button.primary ? "#ffffff" : win.ink) : win.muted
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-        }
+    WindowChrome {
+        id: windowChrome
+        anchors.fill: parent
+        z: 10
+        targetWindow: win
+        foreground: win.ink
+        fontFamily: win.font.family
+        fontSize: win.captionSize
+    }
+    ImageViewer { id: pictureViewer; theme: win }
+    Connections {
+        target: backend
+        function onImagePreviewRequested(source, title) { pictureViewer.showImage(source, title) }
     }
 
-    component FieldCombo: ComboBox {
-        id: combo
-        implicitHeight: 36
-        font.pixelSize: 14
-        palette.light: win.hover
-        palette.midlight: win.control
-        palette.highlightedText: win.ink
-        leftPadding: 12
-        rightPadding: 30
-        indicator: Text {
-            x: combo.width - width - 12
-            y: (combo.height - height) / 2
-            text: "▾"
-            font.pixelSize: 14
-            color: win.muted
-        }
-        background: Rectangle {
-            radius: 4
-            color: combo.hovered ? win.hover : win.control
-            opacity: combo.enabled ? 1 : 0.55
-            border.width: combo.activeFocus ? 0.5 : 0
-            border.color: win.accent
-        }
-        contentItem: Text {
-            text: combo.displayText
-            font: combo.font
-            color: combo.enabled ? win.ink : win.muted
-            verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
-        }
-    }
+    component ActionButton: AppButton { theme: win }
+
+    component FieldCombo: AppComboBox { theme: win }
 
     ColumnLayout {
+        objectName: "mainContent"
         anchors.fill: parent
         anchors.margins: 20
+        anchors.topMargin: windowChrome.titleBarHeight + 20
         spacing: 16
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            Label { text: "图片压缩"; font.pixelSize: 18; font.weight: Font.DemiBold; color: win.ink }
+            Label { text: "图片压缩"; font.pixelSize: win.displaySize; font.weight: Font.Bold; color: win.ink }
             Item { Layout.fillWidth: true }
-            ActionButton { text: "添加图片"; onClicked: backend.pickFiles() }
-            ActionButton { text: "添加文件夹"; onClicked: backend.pickFolder() }
+            ActionButton { objectName: "addImages"; text: "添加图片"; onClicked: backend.pickFiles() }
+            ActionButton { objectName: "addFolder"; text: "添加文件夹"; onClicked: backend.pickFolder() }
         }
         Rectangle {
             Layout.fillWidth: true
@@ -117,7 +111,7 @@ ApplicationWindow {
             Label {
                 anchors.centerIn: parent
                 text: imageDrop.containsDrag ? "松开即可添加" : backend.autoDrop ? "拖入图片，自动压缩" : "拖入图片以添加"
-                font.pixelSize: 14
+                font.pixelSize: win.bodySize
                 color: imageDrop.containsDrag ? win.accent : win.muted
             }
         }
@@ -127,7 +121,7 @@ ApplicationWindow {
             ColumnLayout {
                 Layout.preferredWidth: 160
                 spacing: 6
-                Label { text: "压缩方式"; color: win.muted; font.pixelSize: 12 }
+                Label { text: "压缩方式"; color: win.muted; font.pixelSize: win.captionSize }
                 FieldCombo {
                     objectName: "compressionMode"
                     Layout.fillWidth: true
@@ -141,7 +135,7 @@ ApplicationWindow {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 6
-                Label { text: "输出格式"; color: win.muted; font.pixelSize: 12 }
+                Label { text: "输出格式"; color: win.muted; font.pixelSize: win.captionSize }
                 FieldCombo {
                     objectName: "outputFormat"
                     Layout.fillWidth: true
@@ -156,16 +150,17 @@ ApplicationWindow {
             ColumnLayout {
                 Layout.preferredWidth: 116
                 spacing: 6
-                Label { text: "输出质量"; color: win.muted; font.pixelSize: 12 }
+                Label { text: "输出质量"; color: win.muted; font.pixelSize: win.captionSize }
                 SpinBox {
                     id: qualitySpin
                     objectName: "outputQuality"
                     Layout.fillWidth: true
-                    implicitHeight: 36
+                    implicitHeight: win.controlHeight
                     from: 1
                     to: 95
                     value: backend.quality
                     enabled: backend.mode === "lossy" || backend.mode === "jpeg"
+                    opacity: enabled ? 1 : win.disabledOpacity
                     Binding {
                         target: qualitySpin.contentItem
                         property: "visible"
@@ -183,8 +178,40 @@ ApplicationWindow {
                     }
                     editable: enabled
                     onValueModified: backend.quality = value
-                    font.pixelSize: 14
-                    background: Rectangle { radius: 4; color: win.control; opacity: parent.enabled ? 1 : 0.5 }
+                    font.pixelSize: win.bodySize
+                    leftPadding: down.indicator.width
+                    rightPadding: up.indicator.width
+                    contentItem: TextInput {
+                        text: qualitySpin.displayText
+                        font: qualitySpin.font
+                        color: win.ink
+                        selectionColor: win.textSelection
+                        selectedTextColor: win.ink
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        readOnly: !qualitySpin.editable
+                        validator: qualitySpin.validator
+                        inputMethodHints: qualitySpin.inputMethodHints
+                        clip: true
+                    }
+                    up.indicator: Rectangle {
+                        objectName: "qualityIncrease"
+                        x: qualitySpin.width - width
+                        implicitWidth: 30; implicitHeight: win.controlHeight
+                        height: qualitySpin.height
+                        radius: win.controlRadius
+                        color: qualitySpin.up.pressed ? win.control : qualitySpin.up.hovered ? win.hover : "transparent"
+                        Text { anchors.centerIn: parent; text: "+"; font: qualitySpin.font; color: parent.enabled ? win.ink : win.faint }
+                    }
+                    down.indicator: Rectangle {
+                        objectName: "qualityDecrease"
+                        implicitWidth: 30; implicitHeight: win.controlHeight
+                        height: qualitySpin.height
+                        radius: win.controlRadius
+                        color: qualitySpin.down.pressed ? win.control : qualitySpin.down.hovered ? win.hover : "transparent"
+                        Text { anchors.centerIn: parent; text: "−"; font: qualitySpin.font; color: parent.enabled ? win.ink : win.faint }
+                    }
+                    background: AppFieldSurface { theme: win; focused: qualitySpin.activeFocus; hovered: qualitySpin.hovered }
                     Accessible.name: "输出质量"
                 }
             }
@@ -193,25 +220,25 @@ ApplicationWindow {
             Layout.fillWidth: true
             spacing: 10
             TextField {
+                id: outputFolder
                 objectName: "outputFolder"
                 Layout.fillWidth: true
-                implicitHeight: 36
+                implicitHeight: win.controlHeight
                 text: backend.outputDir
                 placeholderText: "保存到原图所在目录，文件名加后缀"
                 color: win.ink
-                placeholderTextColor: win.muted
-                font.pixelSize: 14
+                placeholderTextColor: win.tactile ? win.faint : win.muted
+                selectByMouse: true
+                selectionColor: win.textSelection
+                selectedTextColor: win.ink
+                opacity: enabled ? 1 : win.disabledOpacity
+                font.pixelSize: win.bodySize
                 leftPadding: 12
                 onTextEdited: backend.outputDir = text
-                background: Rectangle {
-                    radius: 4
-                    color: win.control
-                    border.width: parent.activeFocus ? 0.5 : 0
-                    border.color: win.accent
-                }
+                background: AppFieldSurface { theme: win; focused: outputFolder.activeFocus; hovered: outputFolder.hovered }
                 Accessible.name: "输出文件夹"
             }
-            ActionButton { text: "选择位置…"; onClicked: backend.pickOutput() }
+            ActionButton { objectName: "pickOutput"; text: "选择位置…"; onClicked: backend.pickOutput() }
         }
         Rectangle {
             Layout.fillWidth: true
@@ -222,16 +249,24 @@ ApplicationWindow {
             ColumnLayout {
                 anchors.fill: parent
                 spacing: 0
-                RowLayout {
+                Rectangle {
+                    objectName: "imageTableHeader"
                     Layout.fillWidth: true
-                    Layout.leftMargin: 12
-                    Layout.rightMargin: 12
-                    implicitHeight: 34
-                    spacing: 12
-                    Label { text: "图片"; color: win.muted; font.pixelSize: 12; Layout.fillWidth: true }
-                    Label { text: "原始大小"; color: win.muted; font.pixelSize: 12; Layout.preferredWidth: 82; horizontalAlignment: Text.AlignRight }
-                    Label { text: "处理后"; color: win.muted; font.pixelSize: 12; Layout.preferredWidth: 82; horizontalAlignment: Text.AlignRight }
-                    Label { text: "状态"; color: win.muted; font.pixelSize: 12; Layout.preferredWidth: 112; horizontalAlignment: Text.AlignRight }
+                    Layout.minimumHeight: win.controlHeight + 8
+                    Layout.preferredHeight: win.controlHeight + 8
+                    color: win.menuBackground
+                    radius: win.rounded ? 6 : 0
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 12
+                        Label { text: "图片"; color: win.ink; font.pixelSize: win.bodySize; font.weight: Font.Bold; Layout.fillWidth: true }
+                        Label { text: "原始大小"; color: win.ink; font.pixelSize: win.bodySize; font.weight: Font.Bold; Layout.preferredWidth: 82; horizontalAlignment: Text.AlignRight }
+                        Label { text: "处理后"; color: win.ink; font.pixelSize: win.bodySize; font.weight: Font.Bold; Layout.preferredWidth: 82; horizontalAlignment: Text.AlignRight }
+                        Label { text: "状态"; color: win.ink; font.pixelSize: win.bodySize; font.weight: Font.Bold; Layout.preferredWidth: 112; horizontalAlignment: Text.AlignRight }
+                    }
+                    Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 0.5; color: win.line }
                 }
                 ListView {
                     id: images
@@ -241,7 +276,7 @@ ApplicationWindow {
                     clip: true
                     model: backend.imageModel
                     focus: true
-                    ScrollBar.vertical: ScrollBar { width: 6 }
+                    ScrollBar.vertical: AppScrollBar { theme: win }
                     delegate: Rectangle {
                         id: row
                         required property string rowId
@@ -262,21 +297,19 @@ ApplicationWindow {
                             anchors.leftMargin: 12
                             anchors.rightMargin: 12
                             spacing: 12
-                            Label { text: row.fileName; color: win.ink; elide: Text.ElideMiddle; font.pixelSize: 14; Layout.fillWidth: true }
-                            Label { text: row.beforeSize; color: win.muted; font.pixelSize: 14; Layout.preferredWidth: 82; horizontalAlignment: Text.AlignRight }
-                            Label { text: row.afterSize; color: win.ink; font.pixelSize: 14; Layout.preferredWidth: 82; horizontalAlignment: Text.AlignRight }
-                            Label { text: row.stateText; color: row.failed ? win.error : row.finished ? win.success : win.muted; elide: Text.ElideRight; font.pixelSize: 12; Layout.preferredWidth: 112; horizontalAlignment: Text.AlignRight }
+                            Label { text: row.fileName; color: win.ink; elide: Text.ElideMiddle; font.pixelSize: win.bodySize; Layout.fillWidth: true }
+                            Label { text: row.beforeSize; color: win.muted; font.pixelSize: win.bodySize; Layout.preferredWidth: 82; horizontalAlignment: Text.AlignRight }
+                            Label { text: row.afterSize; color: win.ink; font.pixelSize: win.bodySize; Layout.preferredWidth: 82; horizontalAlignment: Text.AlignRight }
+                            Label { text: row.stateText; color: row.failed ? win.error : row.finished ? win.success : win.muted; elide: Text.ElideRight; font.pixelSize: win.captionSize; Layout.preferredWidth: 112; horizontalAlignment: Text.AlignRight }
                         }
                         MouseArea {
                             id: mouse
                             anchors.fill: parent
                             hoverEnabled: true
                             onClicked: function(event) { images.currentIndex = row.index; images.forceActiveFocus(); backend.select(row.rowId, (event.modifiers & Qt.ControlModifier) !== 0) }
-                            onDoubleClicked: backend.openFolder()
+                            onDoubleClicked: backend.openImage(row.rowId)
                         }
-                        ToolTip.visible: mouse.containsMouse
-                        ToolTip.delay: 700
-                        ToolTip.text: row.detailText
+                        AppToolTip { theme: win; visible: mouse.containsMouse; delay: 700; text: row.detailText }
                     }
                     Keys.onPressed: function(event) {
                         if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
@@ -285,12 +318,12 @@ ApplicationWindow {
                             event.accepted = true
                         }
                     }
-                    Keys.onReturnPressed: backend.openFolder()
+                    Keys.onReturnPressed: if (currentItem) backend.openImage(currentItem.rowId)
                     Label {
                         anchors.centerIn: parent
                         visible: images.count === 0
                         text: "尚未添加图片"
-                        font.pixelSize: 14
+                        font.pixelSize: win.bodySize
                         color: win.muted
                     }
                 }
@@ -301,17 +334,16 @@ ApplicationWindow {
             visible: backend.count > 0
             text: backend.summary
             color: win.muted
-            font.pixelSize: 12
+            font.pixelSize: win.captionSize
         }
         Label {
             Layout.fillWidth: true
             visible: backend.notice.length > 0
             text: backend.notice
             color: win.muted
-            font.pixelSize: 12
+            font.pixelSize: win.captionSize
             elide: Text.ElideMiddle
-            ToolTip.visible: noticeHover.hovered
-            ToolTip.text: backend.notice
+            AppToolTip { theme: win; visible: noticeHover.hovered; text: backend.notice }
             HoverHandler { id: noticeHover }
         }
         RowLayout {
@@ -322,31 +354,28 @@ ApplicationWindow {
                 text: "拖入后自动压缩"
                 checked: backend.autoDrop
                 onToggled: backend.autoDrop = checked
-                font.pixelSize: 12
+                font.pixelSize: win.captionSize
                 spacing: 8
                 leftPadding: 0
-                indicator: Rectangle {
-                    implicitWidth: 16
-                    implicitHeight: 16
+                indicator: AppCheckIndicator {
+                    theme: win
+                    checked: autoCompress.checked
                     x: autoCompress.leftPadding
                     y: (autoCompress.height - height) / 2
-                    radius: 3
-                    color: autoCompress.checked ? win.accent : win.control
-                    border.width: 0.5
-                    border.color: autoCompress.activeFocus ? win.accent : autoCompress.checked ? win.accent : win.line
-                    Text {
-                        anchors.centerIn: parent
-                        text: autoCompress.checked ? "✓" : ""
-                        font.pixelSize: 14
-                        color: "#ffffff"
-                    }
+                }
+                contentItem: Text {
+                    text: autoCompress.text
+                    font: autoCompress.font
+                    color: autoCompress.enabled ? win.ink : win.faint
+                    verticalAlignment: Text.AlignVCenter
+                    leftPadding: autoCompress.indicator.width + autoCompress.spacing
                 }
             }
             Item { Layout.fillWidth: true }
-            ActionButton { text: "清空"; enabled: backend.count > 0 && !backend.busy; onClicked: backend.clear() }
+            ActionButton { objectName: "clearImages"; text: "清空"; enabled: backend.count > 0 && !backend.busy; onClicked: backend.clear() }
             ActionButton { text: "打开文件夹"; enabled: backend.count > 0; onClicked: backend.openFolder() }
             ActionButton { text: "停止"; visible: backend.busy; onClicked: backend.stop() }
-            ActionButton { text: backend.busy ? "处理中…" : "开始处理"; primary: true; enabled: backend.count > 0 && !backend.busy; onClicked: backend.start() }
+            ActionButton { objectName: "startProcessing"; text: backend.busy ? "处理中…" : "开始处理"; primary: true; enabled: backend.count > 0 && !backend.busy; onClicked: backend.start() }
         }
     }
     DropArea {

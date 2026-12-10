@@ -2,6 +2,7 @@
 #include "tasks.h"
 #include "desktop_ui.h"
 #include "shell_menu.h"
+#include "settings_ui.h"
 #include "application_mode.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -13,6 +14,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontInfo>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -92,7 +94,18 @@ class Protocol : public QObject {
     QJsonObject appearance;
     HANDLE thread = nullptr;
     std::atomic_bool stopping = false;
+    std::unique_ptr<SettingsController> settings;
+    QTimer hotkeyTimeout;
+    QString hotkeyRequest, activeShortcut;
+    int nextRequest = 0;
     explicit Protocol(QObject *parent) : QObject(parent) {
+        hotkeyTimeout.setSingleShot(true);
+        hotkeyTimeout.setInterval(10000);
+        connect(&hotkeyTimeout, &QTimer::timeout, this, [this] {
+            hotkeyRequest.clear();
+            activeShortcut.clear();
+            if (settings) settings->registrationFinished({}, QStringLiteral("快捷键注册超时，请重新设置"));
+        });
         thread = CreateThread(
             nullptr, 0,
             [](LPVOID data) -> DWORD {
@@ -148,8 +161,45 @@ class Protocol : public QObject {
             } while (result == WAIT_TIMEOUT);
             CloseHandle(thread);
         }
+        hotkeyTimeout.stop();
+        if (settings) {
+            disconnect(settings.get(), nullptr, this, nullptr);
+            settings.reset();
+        }
+    }
+    void registerShortcuts() {
+        activeShortcut.clear();
+        hotkeyTimeout.stop();
+        hotkeyRequest.clear();
+        if (!settings) return;
+        if (!settings->hotkeysSupported()) {
+            settings->registrationFinished({});
+            return;
+        }
+        QJsonArray keys;
+        for (const auto &key : settings->activeKeys()) keys.append(key);
+        output({{"jsonrpc", "2.0"}, {"method", "winshun/hotkeys"}, {"params", QJsonObject{{"keys", keys}}}});
+        hotkeyRequest = QStringLiteral("image-hotkeys-%1").arg(++nextRequest);
+        output({{"jsonrpc", "2.0"}, {"id", hotkeyRequest}, {"method", "winshun/tool"},
+                {"params", QJsonObject{{"name", "register_hotkeys"}, {"arguments", QJsonObject{{"keys", keys}}}}}});
+        hotkeyTimeout.start();
     }
     void handle(const QJsonObject &request) {
+        if (!request.contains("method")) {
+            if (!hotkeyRequest.isEmpty() && request.value("id").toString() == hotkeyRequest) {
+                hotkeyTimeout.stop();
+                hotkeyRequest.clear();
+                const auto result = request.value("result").toObject();
+                if (request.contains("error") || !result.value("errors").isObject())
+                    settings->registrationFinished({}, QStringLiteral("Win顺 无法注册快捷键，请重新设置"));
+                else {
+                    const auto errors = result.value("errors").toObject();
+                    settings->registrationFinished(errors);
+                    if (errors.isEmpty() && !settings->recording()) activeShortcut = settings->shortcut();
+                }
+            }
+            return;
+        }
         const QString method = request.value("method").toString();
         const auto params = request.value("params").toObject();
         QJsonValue result = QJsonObject{};
@@ -159,6 +209,11 @@ class Protocol : public QObject {
                 appearance = params.value("appearance").toObject();
                 if (appearance.isEmpty())
                     appearance = {{"theme", params.value("theme").toString("dark")}};
+                settings = std::make_unique<SettingsController>(directory, QCoreApplication::applicationDirPath());
+                settings->applyAppearance(appearance);
+                settings->setHotkeysSupported(params.value("capabilities").toObject().value("hostHotkeys").toBool());
+                connect(settings.get(), &SettingsController::shortcutsChanged, this, &Protocol::registerShortcuts);
+                QTimer::singleShot(0, this, [this] { registerShortcuts(); });
                 result = QJsonObject{{"protocolVersion", "1"}, {"name", "lifei6671.image-compress"}};
             } else if (method == "query") {
                 QJsonArray files;
@@ -173,7 +228,14 @@ class Protocol : public QObject {
                                           {"favorite", params.value("text").toString().isEmpty()},
                                           {"actions", QJsonArray{action}}};
                 result = QJsonObject{{"items", QJsonArray{item}}};
-            } else if (method == "action" || method == "showSettings") {
+            } else if (method == "showSettings") {
+                if (!settings) throw std::runtime_error("Plugin has not been initialized");
+                QString error;
+                if (!settings->show(&error)) throw std::runtime_error(error.toUtf8().constData());
+            } else if (method == "hotkey") {
+                if (!activeShortcut.isEmpty() && params.value("key").toString() == activeShortcut)
+                    launch(directory, {}, appearance);
+            } else if (method == "action") {
                 QStringList files;
                 QJsonArray items = params.value("files").toArray();
                 if (items.isEmpty())
@@ -187,6 +249,7 @@ class Protocol : public QObject {
                 result = QJsonObject{{"effects", QJsonArray{QJsonObject{{"type", "hide"}}}}};
             } else if (method == "appearance") {
                 appearance = params;
+                if (settings) settings->applyAppearance(appearance);
                 const QDir inbox(directory + "/inbox");
                 if (inbox.exists()) {
                     const QString name =
@@ -301,6 +364,7 @@ static int gui(QGuiApplication &app, const QStringList &args) {
     }
     compress::NativeTask task;
     DesktopController controller(&task, directory, QCoreApplication::applicationDirPath());
+    if (!appearance.isEmpty()) controller.applyAppearance(appearance);
     QString error;
     if (!controller.load(&error, true)) {
         CloseHandle(lock);
@@ -392,6 +456,7 @@ static int selfTest(QGuiApplication &app, const QString &directory) {
         if (auto *window = qobject_cast<QQuickWindow *>(root))
             window->grabWindow().save(directory + "/window.png");
         output({{"self_test", "passed"},
+                {"ui_font_family", QFontInfo(QGuiApplication::font()).family()},
                 {"output", result.output},
                 {"before", double(result.before)},
                 {"after", double(result.after)}});
@@ -491,9 +556,19 @@ extern "C" __declspec(dllexport) int __cdecl imageCompressMain(int argc, wchar_t
             QCoreApplication app(argc, argv.data());
             configureEdition(app, args.contains("--portable"));
             QString error;
+            QJsonValue menuItems(QJsonValue::Undefined);
+            if (args.contains("--install-menu")) {
+                QFile file(QDir(dataDirectory()).filePath("plugin-settings.json"));
+                if (file.exists()) {
+                    if (!file.open(QIODevice::ReadOnly)) throw std::runtime_error("Cannot read menu settings");
+                    const auto document = QJsonDocument::fromJson(file.readAll());
+                    if (!document.isObject()) throw std::runtime_error("Invalid menu settings JSON");
+                    menuItems = document.object().value("menuItems");
+                }
+            }
             const bool okay =
                 args.contains("--install-menu")
-                    ? ShellMenu::install(app.applicationDirPath(), app.applicationFilePath(), &error)
+                    ? ShellMenu::install(app.applicationDirPath(), app.applicationFilePath(), &error, menuItems)
                     : ShellMenu::uninstall(app.applicationDirPath(), &error);
             output({{"success", okay}, {"error", error}});
             return okay ? 0 : 1;
@@ -507,7 +582,9 @@ extern "C" __declspec(dllexport) int __cdecl imageCompressMain(int argc, wchar_t
             qRegisterMetaType<compress::Result>();
             return args.contains("--self-test") ? selfTest(app, value(args, "--self-test")) : gui(app, args);
         }
-        QCoreApplication app(argc, argv.data());
+        qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
+        QGuiApplication app(argc, argv.data());
+        QGuiApplication::setQuitOnLastWindowClosed(false);
         configureEdition(app, args.contains("--portable"));
         Protocol protocol(&app);
         return app.exec();

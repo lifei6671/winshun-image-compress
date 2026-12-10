@@ -10,7 +10,7 @@
   "runtime": {
     "mode": "resident",
     "program": "WinShunImageCompress.exe",
-    "start": "lazy",
+    "start": "eager",
     "memoryMB": 2048,
     "timeoutMs": 10000,
     "idleExitSec": 0,

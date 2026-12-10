@@ -20,6 +20,10 @@ Microsoft Corporation 保留这些二进制的版权，Microsoft 的许可适用
 
 [Microsoft 可再分发清单](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution)；[应用本地部署说明](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files)。
 
+## 阿里巴巴普惠体 3.0
+
+独立版另附 Win顺同款 `AlibabaPuHuiTi-3-55-Regular.ttf` 完整原始字体，不做转换或子集化。字体和原始法律声明的下载来源及 SHA256 固定在 `tools/portable-font.lock.json`；完整声明保存在 `third_party/fonts/AlibabaPuHuiTi-3/LICENSE.txt`，不以本项目 GPL 或 Win顺 MIT 许可替代。插件包不包含该字体。[Win顺所用字体与声明](https://github.com/LingCore/WinShun/tree/93ac33bd622ede968489ae28e134b884baa45f0a/resources/fonts)。
+
 ## 精简范围
 
 使用官方 windeployqt 和 qmlimportscanner 获取当前依赖，只排除未用插件类型、其他控件风格、翻译、开发类型信息及系统已有的图形编译器。保留 Windows 软件场景图渲染路径，不携带整个 Qt SDK。运行包与对应源码分别分发；源码归档不计入绿色运行包体积。
