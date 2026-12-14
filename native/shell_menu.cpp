@@ -1,5 +1,6 @@
 #include "shell_menu.h"
 #include "application_mode.h"
+#include <QDebug>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -24,6 +25,10 @@ struct Verb { const char *id; const char *title; const char *mode; bool automati
 const Verb verbs[] = {{"01-lossless","无损压缩图片","lossless",true}, {"02-lossy","智能压缩图片","smart",true},
                       {"02-jpeg","转为高质量 JPEG","jpeg",true}, {"03-open","图片压缩与格式转换…","current",false}};
 QString directKey(const QString &parent, int slot) { return parent + QStringLiteral(".Direct.%1").arg(slot + 1, 2, 10, QLatin1Char('0')); }
+QString extensionKey(const char *extension) {
+    return QStringLiteral("Software\\Classes\\SystemFileAssociations\\.%1\\shell\\%2")
+        .arg(QString::fromLatin1(extension), portableEdition() ? "Lifei.ImageCompress.Portable" : "Lifei.ImageCompress");
+}
 QStringList ownedKeys() {
     auto paths = ShellMenu::menuKeys();
     paths.append(ShellMenu::directKeys());
@@ -132,6 +137,17 @@ bool writeVerb(const QString &path, const QString &id, const QString &executable
         && put(path, "MultiSelectModel", "Document", error) && put(path + "\\command", {}, verbCommand(id, executable), error)
         && (!direct || (put(path, "ImageCompressVerb", id, error) && put(path, "Icon", icon, error)));
 }
+bool writeAssociation(const QString &path, const QString &executable, const QString &owner, const QString &icon,
+                      bool submenu, const QJsonArray &direct, QString *error) {
+    if (submenu && (!put(path, "ImageCompressOwner", owner, error) ||
+        !put(path, "MUIVerb", portableEdition() ? QStringLiteral("图片压缩（绿色版）") : QStringLiteral("图片压缩"), error) ||
+        !put(path, "ExtendedSubCommandsKey", registryId(), error) ||
+        !put(path, "MultiSelectModel", "Document", error) || !put(path, "Icon", icon, error))) return false;
+    for (int slot = 0; slot < direct.size(); ++slot)
+        if (!writeVerb(directKey(path, slot), direct[slot].toObject().value("id").toString(),
+                       executable, owner, icon, true, error)) return false;
+    return true;
+}
 #endif
 }
 
@@ -162,8 +178,8 @@ QString command(const QString &executable, const QString &mode, bool automatic) 
 }
 QStringList menuKeys() {
     QStringList paths;
-    for (const auto &extension : {"png","jpg","jpeg","jfif","webp","avif","heic","heif","bmp","tif","tiff","gif","ico"})
-        paths.append(QStringLiteral("Software\\Classes\\SystemFileAssociations\\.%1\\shell\\%2").arg(QString::fromLatin1(extension), portableEdition() ? "Lifei.ImageCompress.Portable" : "Lifei.ImageCompress"));
+    for (const auto &extension : {"png","jpg","jpeg","jfif","webp","avif","heic","heif","bmp","tif","tiff","gif","ico","svg"})
+        paths.append(extensionKey(extension));
     return paths;
 }
 QStringList directKeys() {
@@ -172,7 +188,8 @@ QStringList directKeys() {
         for (int slot = 0; slot < int(std::size(verbs)); ++slot) paths.append(directKey(parent, slot));
     return paths;
 }
-QJsonObject status(const QString &resourceRoot, const QString &executable, const QJsonValue &configuration) {
+static QJsonObject inspect(const QString &resourceRoot, const QString &executable,
+                           const QJsonValue &configuration, bool beforeSvg) {
     const auto selected =
 #ifdef Q_OS_WIN
         configuredItems(configuration);
@@ -225,6 +242,7 @@ QJsonObject status(const QString &resourceRoot, const QString &executable, const
     }
     const auto icon = QDir::toNativeSeparators(QDir(resourceRoot).filePath("assets/image-compress-v2.ico"));
     for (const auto &path : menuKeys()) {
+        if (beforeSvg && path == extensionKey("svg")) continue;
         complete = complete && (children.isEmpty() ? !exists(path) : exists(path)
             && readValue(path, L"ExtendedSubCommandsKey") == registryId() && readValue(path, L"Icon") == icon);
         for (int slot = 0; slot < int(std::size(verbs)); ++slot) {
@@ -244,6 +262,30 @@ QJsonObject status(const QString &resourceRoot, const QString &executable, const
     result.insert("canMaintain", false);
 #endif
     return result;
+}
+QJsonObject status(const QString &resourceRoot, const QString &executable, const QJsonValue &configuration) {
+    return inspect(resourceRoot, executable, configuration, false);
+}
+void extendInstalledMenuToSvg(const QString &resourceRoot, const QString &executable) {
+#ifdef Q_OS_WIN
+    // Only extend a complete installation at its original location. Repairing a
+    // partial menu or taking over a moved installation remains an explicit action.
+    const auto owner = ownerPath(resourceRoot);
+    const auto svg = extensionKey("svg");
+    if (readValue(base(), L"ImageCompressOwner").compare(owner, Qt::CaseInsensitive) != 0 || exists(svg)) return;
+    for (int slot = 0; slot < int(std::size(verbs)); ++slot)
+        if (exists(directKey(svg, slot))) return;
+    const auto selected = configuredItems(QJsonValue::Undefined);
+    if (inspect(resourceRoot, executable, selected, true).value("state") != "ready") return;
+    const auto icon = QDir::toNativeSeparators(QDir(resourceRoot).filePath("assets/image-compress-v2.ico"));
+    QString error;
+    if (!writeAssociation(svg, executable, owner, icon, !enabledItems(selected, "submenu").isEmpty(),
+                          enabledItems(selected, "top"), &error)) {
+        qWarning().noquote() << error;
+        return;
+    }
+    notify();
+#endif
 }
 bool install(const QString &resourceRoot, const QString &executable, QString *error, const QJsonValue &configuration) {
 #ifdef Q_OS_WIN
@@ -270,12 +312,8 @@ bool install(const QString &resourceRoot, const QString &executable, QString *er
         for (const auto &id : order)
             if (!writeVerb(shellPath + "\\" + id, id, executable, owner, icon, false, error)) return false;
     }
-    for (const auto &path : menuKeys()) {
-        if (!children.isEmpty() && (!put(path,"ImageCompressOwner",owner,error) || !put(path,"MUIVerb",portableEdition() ? QStringLiteral("图片压缩（绿色版）") : QStringLiteral("图片压缩"),error) ||
-            !put(path,"ExtendedSubCommandsKey",registryId(),error) || !put(path,"MultiSelectModel","Document",error) || !put(path,"Icon",icon,error))) return false;
-        for (int slot = 0; slot < direct.size(); ++slot)
-            if (!writeVerb(directKey(path, slot), direct[slot].toObject().value("id").toString(), executable, owner, icon, true, error)) return false;
-    }
+    for (const auto &path : menuKeys())
+        if (!writeAssociation(path, executable, owner, icon, !children.isEmpty(), direct, error)) return false;
     notify(); return true;
 #else
     Q_UNUSED(resourceRoot); Q_UNUSED(executable); if (error) *error = QStringLiteral("右键菜单仅支持 Windows"); return false;

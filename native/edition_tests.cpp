@@ -67,6 +67,10 @@ static void write(const QString &path, const wchar_t *name, const QString &value
     RegCloseKey(key);
     require(result == ERROR_SUCCESS, "write registry fixture");
 }
+static void removeFixture(const QString &path) {
+    require(RegDeleteTreeW(HKEY_CURRENT_USER, path.toStdWString().c_str()) == ERROR_SUCCESS,
+            "remove sandbox menu fixture");
+}
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     try {
@@ -87,8 +91,12 @@ int main(int argc, char **argv) {
         QString error;
         configureEdition(app, false);
         const auto pluginKeys = ShellMenu::menuKeys();
+        const auto svg = pluginKeys.last();
+        const auto svgTop = svg + ".Direct.01";
+        ShellMenu::extendInstalledMenuToSvg(plugin, plugin + "/App.exe");
+        require(!exists(svg) && !exists(svgTop), "startup does not opt users into menus");
         const auto pluginRoot = ShellMenu::status(plugin, plugin + "/App.exe").value("root").toString();
-        require(pluginKeys.size() == 13 && pluginRoot == "Software\\Classes\\lifei.image-compress",
+        require(pluginKeys.size() == 14 && pluginKeys.last().contains("\\.svg\\") && pluginRoot == "Software\\Classes\\lifei.image-compress",
                 "plugin namespace unchanged");
         require(ShellMenu::install(plugin, plugin + "/App.exe", &error), "install plugin in sandbox");
         require(ShellMenu::status(plugin, plugin + "/App.exe").value("state") == "ready", "installed menu status");
@@ -107,17 +115,46 @@ int main(int argc, char **argv) {
         require(ShellMenu::install(plugin, plugin + "/App.exe", &error, defaults), "restore default menu");
         require(exists(pluginRoot + "\\shell\\01-lossless"), "restore brings excluded item back");
         const auto pluginDirect = ShellMenu::directKeys();
-        require(pluginDirect.size() == 52, "four direct slots for each supported extension");
+        require(pluginDirect.size() == 4 * pluginKeys.size(), "four direct slots for each supported extension");
         const auto shared = pluginKeys.first().left(pluginKeys.first().lastIndexOf('\\'));
         write(shared, nullptr, "Other.Default");
         write(shared + "\\OtherApp\\command", nullptr, "other-app.exe");
         auto openTop = defaults[3].toObject(); openTop.insert("placement", "top");
         auto smartTop = defaults[1].toObject(); smartTop.insert("placement", "top");
         auto hiddenJpeg = defaults[2].toObject(); hiddenJpeg.insert("enabled", false);
+        auto hiddenOpen = defaults[3].toObject(); hiddenOpen.insert("enabled", false);
+        const QJsonArray prior{smartTop, defaults[0], hiddenJpeg, hiddenOpen};
+        require(ShellMenu::install(plugin, plugin + "/App.exe", &error, prior), "prior menu selections");
+        removeFixture(svg);
+        removeFixture(svgTop);
+        const auto savedItems = read(pluginRoot, L"ImageCompressItems");
+        write(pluginKeys.first(), L"CustomValue", "preserved");
+        ShellMenu::extendInstalledMenuToSvg(portable, portable + "/App.exe");
+        require(!exists(svg) && !exists(svgTop), "other installation cannot claim SVG");
+        ShellMenu::extendInstalledMenuToSvg(plugin, plugin + "/App.exe");
+        require(ShellMenu::status(plugin, plugin + "/App.exe").value("state") == "ready" &&
+                read(svg, L"ExtendedSubCommandsKey") == "lifei.image-compress" &&
+                read(svgTop + "\\command") == ShellMenu::command(plugin + "/App.exe", "smart", true) &&
+                read(pluginRoot + "\\shell") == "01-lossless" && !exists(svg + ".Direct.02"),
+                "upgrade adds only the previously selected SVG actions");
+        require(read(pluginRoot, L"ImageCompressItems") == savedItems &&
+                read(pluginKeys.first(), L"CustomValue") == "preserved", "upgrade leaves existing menus alone");
+        write(svgTop, L"CustomValue", "retained");
+        ShellMenu::extendInstalledMenuToSvg(plugin, plugin + "/App.exe");
+        require(read(svgTop, L"CustomValue") == "retained", "reopening does not reinstall SVG");
+        removeFixture(svg);
+        removeFixture(svgTop);
+        write(svgTop, L"MUIVerb", "Foreign menu");
+        ShellMenu::extendInstalledMenuToSvg(plugin, plugin + "/App.exe");
+        require(!exists(svg) && read(svgTop, L"MUIVerb") == "Foreign menu", "existing SVG slot prevents upgrade");
+        removeFixture(svgTop);
+        removeFixture(pluginKeys.first());
+        ShellMenu::extendInstalledMenuToSvg(plugin, plugin + "/App.exe");
+        require(!exists(svg) && !exists(svgTop), "incomplete registrations still require explicit repair");
         const QJsonArray mixed{openTop, smartTop, defaults[0], hiddenJpeg};
         require(ShellMenu::install(plugin, plugin + "/App.exe", &error, mixed), "register mixed menu hierarchy");
         require(read(pluginRoot + "\\shell") == "01-lossless" && !exists(pluginRoot + "\\shell\\03-open"), "promoted commands leave submenu");
-        for (int extension = 0; extension < 13; ++extension) {
+        for (int extension = 0; extension < pluginKeys.size(); ++extension) {
             require(read(pluginDirect[4 * extension], L"ImageCompressVerb") == "03-open", "first direct action");
             require(read(pluginDirect[4 * extension + 1], L"ImageCompressVerb") == "02-lossy", "second direct action");
             require(!exists(pluginDirect[4 * extension + 2]) && !exists(pluginDirect[4 * extension + 3]), "unused direct slots absent");
@@ -163,6 +200,10 @@ int main(int argc, char **argv) {
         require(ShellMenu::install(portable, portable + "/App.exe", &error, none), "all unchecked removes empty parent menu");
         require(!exists(portableRoot) && exists(pluginRoot), "all unchecked affects only its own edition");
         require(ShellMenu::install(portable, portable + "/App.exe", &error, defaults), "restore portable after all unchecked");
+        removeFixture(portableKeys.last());
+        ShellMenu::extendInstalledMenuToSvg(portable, portable + "/App.exe");
+        require(ShellMenu::status(portable, portable + "/App.exe").value("state") == "ready",
+                "restore submenu-only SVG association for portable edition");
         require(read(pluginRoot + "\\shell\\02-lossy\\command") == originalCommand,
                 "portable changed plugin verb");
         for (const auto &key : portableKeys) {
@@ -173,6 +214,12 @@ int main(int argc, char **argv) {
         require(read(portableKeys.first(), L"MUIVerb") == QStringLiteral("图片压缩（绿色版）"),
                 "portable menu label");
         require(ShellMenu::install(portable, portable + "/App.exe", &error, allTop), "portable direct actions");
+        for (const auto &key : portableDirect.mid(portableDirect.size() - 4)) removeFixture(key);
+        ShellMenu::extendInstalledMenuToSvg(portable, portable + "/App.exe");
+        require(!exists(portableKeys.last()) &&
+                read(portableDirect.last() + "\\command") == ShellMenu::command(portable + "/App.exe", "current", false) &&
+                ShellMenu::status(portable, portable + "/App.exe").value("state") == "ready",
+                "direct-only SVG migration keeps action order and omits empty submenu");
         require(read(portableDirect.first(), L"MUIVerb").contains(QStringLiteral("绿色版")), "portable direct label distinguishes edition");
         require(ShellMenu::uninstall(portable, &error), "uninstall portable");
         require(ShellMenu::uninstall(portable, &error), "idempotent portable uninstall");

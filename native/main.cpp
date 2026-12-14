@@ -376,6 +376,7 @@ static int gui(QGuiApplication &app, const QStringList &args) {
         CloseHandle(lock);
         throw std::runtime_error(error.toUtf8().constData());
     }
+    ShellMenu::extendInstalledMenuToSvg(app.applicationDirPath(), app.applicationFilePath());
     auto receive = [&] {
         if (controller.isClosing())
             return;
@@ -592,6 +593,7 @@ extern "C" __declspec(dllexport) int __cdecl imageCompressMain(int argc, wchar_t
         QGuiApplication app(argc, argv.data());
         QGuiApplication::setQuitOnLastWindowClosed(false);
         configureEdition(app, args.contains("--portable"));
+        ShellMenu::extendInstalledMenuToSvg(app.applicationDirPath(), app.applicationFilePath());
         Protocol protocol(&app);
         return app.exec();
     } catch (const std::exception &e) {
