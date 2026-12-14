@@ -1,6 +1,8 @@
 #include "compression.h"
 #include "quality.h"
 #include "codec_io.h"
+#include "containers.h"
+#include <QtEndian>
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -22,7 +24,8 @@
 namespace compress {
 static void fail(const QString &message) { throw std::runtime_error(message.toUtf8().constData()); }
 QJsonObject Options::json() const {
-    return {{"mode", mode}, {"format", format}, {"quality", quality}, {"outputDir", outputDir}};
+    return {{"mode", mode}, {"format", format}, {"quality", quality}, {"outputDir", outputDir},
+            {"svgScale", svgScale}, {"svgWidth", svgWidth}, {"svgHeight", svgHeight}};
 }
 Options Options::fromJson(const QJsonObject &v) {
     Options out;
@@ -30,6 +33,9 @@ Options Options::fromJson(const QJsonObject &v) {
     out.format = v.value("format").toString("auto");
     out.quality = v.value("quality").toInt(80);
     out.outputDir = v.value("outputDir").toString();
+    out.svgScale = v.value("svgScale").toInt(1);
+    out.svgWidth = v.value("svgWidth").toInt();
+    out.svgHeight = v.value("svgHeight").toInt();
     if (out.mode == "jpeg") {
         out.mode = "lossy";
         out.format = "jpg";
@@ -48,6 +54,11 @@ void Options::validate() const {
         fail(QStringLiteral("不支持此输出格式"));
     if (quality < 1 || quality > 95)
         fail(QStringLiteral("质量应为 1 至 95"));
+    if (svgScale < 1 || svgScale > 3 || svgWidth < 0 || svgHeight < 0 ||
+        svgWidth > 32768 || svgHeight > 32768 || qint64(svgWidth) * svgHeight > 36000000)
+        fail(QStringLiteral("SVG 倍率应为 1 至 3，单边最多 32768 像素，总像素不超过 3600 万"));
+    if (svgScale != 1 && (svgWidth || svgHeight))
+        fail(QStringLiteral("SVG 倍率与自定义尺寸不能同时设置"));
 }
 Policy policy(const Options &o) {
     if (o.mode == "lossless")
@@ -101,6 +112,39 @@ static QByteArray tool(const QString &name, const QStringList &args, const QByte
     if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0 || bytes.isEmpty())
         fail(QStringLiteral("编码器失败：") + QString::fromUtf8(proc.readAllStandardError()).left(300));
     return bytes;
+}
+static bool xmlInput(QByteArrayView data) {
+    if (data.startsWith("\xef\xbb\xbf"))
+        data = data.sliced(3);
+    return data.trimmed().startsWith('<');
+}
+static codec::Image renderSvg(const QByteArray &raw, const Options &options, qint64 deadline) {
+    const auto bytes = tool("svg-tool.exe", {"render", QString::number(options.svgScale),
+        QString::number(options.svgWidth), QString::number(options.svgHeight)}, raw, deadline);
+    if (bytes.size() < 8)
+        fail(QStringLiteral("SVG 渲染结果不完整"));
+    const int w = qFromLittleEndian<qint32>(bytes.constData());
+    const int h = qFromLittleEndian<qint32>(bytes.constData() + 4);
+    codec::container::dimensions(w, h, 0, raw.size());
+    if (bytes.size() != 8 + qint64(w) * h * 4)
+        fail(QStringLiteral("SVG 渲染尺寸不匹配"));
+    codec::Image image;
+    image.format = "svg";
+    image.size = QSize(w, h);
+    QImage view(reinterpret_cast<const uchar *>(bytes.constData() + 8), w, h, w * 4,
+                QImage::Format_RGBA8888_Premultiplied);
+    image.pixels = view.convertToFormat(QImage::Format_RGBA8888);
+    if (image.pixels.isNull())
+        fail(QStringLiteral("SVG 转换内存不足"));
+    image.alpha = true;
+    return image;
+}
+QImage preview(const QByteArray &raw) {
+    if (raw.size() > 128 * 1024 * 1024)
+        fail(QStringLiteral("源文件超过 128 MiB"));
+    if (xmlInput(raw))
+        return renderSvg(raw, {}, QDateTime::currentMSecsSinceEpoch() + 12000).pixels;
+    return codec::displayed(codec::decode(raw));
 }
 static QJsonObject nativeErrors(const QImage &reference, const QImage &candidate, int depth,
                                 const Options &options) {
@@ -276,6 +320,11 @@ class Search {
         return p;
     }
     void lossless() {
+        if (target == "jpg" && !same()) {
+            if (source.format == "svg")
+                fail(QStringLiteral("SVG 无法无损转为 JPG。请选择「高质量 JPEG」，或将输出格式改为 PNG。"));
+            fail(QStringLiteral("其他格式无法无损转为 JPG。请将压缩方式改为「高质量 JPEG」。"));
+        }
         auto p = plan();
         p.lossless = true;
         if (same() && target == "png") {
@@ -305,6 +354,19 @@ class Search {
         }
     }
     void png() {
+        // A small vector gradient can pass the global quality thresholds after
+        // quantization while showing visible bands. Preserve the rendered pixels.
+        if (source.format == "svg" && (options.mode == "smart" || options.mode == "high")) {
+            lossless();
+            if (!best.isEmpty() && available()) {
+                const auto rendered = best;
+                attempt([&] {
+                    return tool("oxipng/oxipng.exe", {"-q", "-o", "1", "--threads", "2", "--stdout", "-"},
+                                rendered, deadline);
+                }, QStringLiteral("SVG 渲染，PNG 无损优化"), true);
+            }
+            return;
+        }
         if (same())
             lossless();
         else {
@@ -433,7 +495,18 @@ void process(const QString &path, const Options &options, const Checkpoint &chec
     search.checkpoint = checkpoint;
     search.deadline = deadline;
     search.retainedSuffix = QFileInfo(path).suffix();
-    search.source = codec::decode(raw);
+    const bool svg = xmlInput(raw);
+    if (svg && options.format == "auto") {
+        const auto result = tool("svg-tool.exe", {"optimize", options.mode}, raw, deadline);
+        const bool protectedSvg = result == "P";
+        const bool smaller = !protectedSvg && result != "S" && result.size() < raw.size();
+        const QString note = smaller ? QStringLiteral("SVG 矢量优化")
+            : protectedSvg ? QStringLiteral("含动态内容、外部引用或嵌入资源，保留原始 SVG")
+                           : QStringLiteral("保留原始 SVG");
+        checkpoint(smaller ? result : raw, note, ".svg", true, {{"kind", "svg"}});
+        return;
+    }
+    search.source = svg ? renderSvg(raw, options, deadline) : codec::decode(raw);
     search.target = options.format == "auto" ? search.source.format : codec::canonical(options.format);
     if (search.same())
         search.retain(raw, QStringLiteral("保留原始内容"));

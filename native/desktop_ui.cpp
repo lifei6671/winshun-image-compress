@@ -2,7 +2,6 @@
 #include "tasks.h"
 #include "application_mode.h"
 #include "window_frame.h"
-#include "codec_io.h"
 
 #include <QCoreApplication>
 #include <QDesktopServices>
@@ -63,7 +62,7 @@ public:
             QFile file(path);
             if (!file.open(QIODevice::ReadOnly)) throw std::runtime_error(file.errorString().toUtf8().constData());
             // Use the conversion engine's same 128 MiB input bound and codecs.
-            const auto pixels = codec::displayed(codec::decode(file.read(128 * 1024 * 1024 + 1)));
+            const auto pixels = compress::preview(file.read(128 * 1024 * 1024 + 1));
             if (size) *size = pixels.size();
             return pixels;
         } catch (const std::exception &error) {
@@ -77,7 +76,7 @@ private:
 };
 
 namespace {
-const QSet<QString> extensions = {"png", "jpg", "jpeg", "jfif", "webp", "avif", "heic", "heif", "bmp", "tif", "tiff", "gif", "ico"};
+const QSet<QString> extensions = {"png", "jpg", "jpeg", "jfif", "webp", "avif", "heic", "heif", "bmp", "tif", "tiff", "gif", "ico", "svg"};
 QString detail(const ImageEntry &item) {
     if (!item.error.isEmpty()) return item.error;
     if (item.result) return item.result->note + QStringLiteral("；") + item.result->output;
@@ -304,7 +303,17 @@ compress::Options DesktopController::options(const QString &requestedMode) const
     value.format = selected == "jpeg" ? QStringLiteral("jpg") : requestedMode == "current" ? mFormat : QStringLiteral("auto");
     value.quality = requestedMode == "current" ? mQuality : selected == "jpeg" ? 90 : 80;
     value.outputDir = requestedMode == "current" ? mOutput : QString();
+    if (requestedMode == "current" && value.format != "auto") {
+        value.svgScale = mSvgScale;
+        value.svgWidth = mSvgWidth;
+        value.svgHeight = mSvgHeight;
+    }
     value.validate(); return value;
+}
+void DesktopController::setSvgSize(int scale, int width, int height) {
+    mSvgScale = scale;
+    mSvgWidth = width;
+    mSvgHeight = height;
 }
 QStringList DesktopController::addPaths(const QStringList &paths, bool autoStart, const QString &requestedMode) {
     if (mClosing || mDisposed) return {};
@@ -338,7 +347,9 @@ void DesktopController::select(const QString &id, bool extend) {
     emit selectionChanged(); showDetail();
 }
 void DesktopController::showDetail() {
-    if (!mSelected.isEmpty()) if (const auto *item = mRows.entry(mSelected.first())) setNotice(detail(*item));
+    if (mSelected.isEmpty()) return;
+    if (const auto *item = mRows.entry(mSelected.first()))
+        setNotice(item->error.isEmpty() ? detail(*item) : item->path);
 }
 void DesktopController::openFolder() {
     const ImageEntry *item = !mSelected.isEmpty() ? mRows.entry(mSelected.first()) : mRows.entries().isEmpty() ? nullptr : &mRows.entries().last();
@@ -459,7 +470,7 @@ QStringList DesktopController::choosePaths(bool folder, const QString &title, co
         (folder ? FOS_PICKFOLDERS : FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST));
     if (SUCCEEDED(result)) result = dialog->SetTitle(title.toStdWString().c_str());
     if (!folder && SUCCEEDED(result)) {
-        const COMDLG_FILTERSPEC filters[] = {{L"图片",L"*.png;*.jpg;*.jpeg;*.jfif;*.webp;*.avif;*.heic;*.heif;*.bmp;*.tif;*.tiff;*.gif;*.ico"},{L"所有文件",L"*.*"}};
+        const COMDLG_FILTERSPEC filters[] = {{L"图片",L"*.png;*.jpg;*.jpeg;*.jfif;*.webp;*.avif;*.heic;*.heif;*.bmp;*.tif;*.tiff;*.gif;*.ico;*.svg"},{L"所有文件",L"*.*"}};
         result = dialog->SetFileTypes(2, filters);
     }
     if (!initial.isEmpty()) {

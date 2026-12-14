@@ -1,6 +1,7 @@
 #pragma once
 #include <QByteArray>
 #include <QJsonObject>
+#include <QImage>
 #include <QMetaType>
 #include <QString>
 #include <functional>
@@ -11,6 +12,7 @@ struct Options {
     QString format = QStringLiteral("auto");
     int quality = 80;
     QString outputDir;
+    int svgScale = 1, svgWidth = 0, svgHeight = 0;
     QJsonObject json() const;
     static Options fromJson(const QJsonObject &);
     void validate() const;
@@ -31,5 +33,6 @@ using Checkpoint =
     std::function<void(const QByteArray &, const QString &, const QString &, bool, const QJsonObject &)>;
 void process(const QString &source, const Options &, const Checkpoint &, qint64 deadline);
 QString sizeText(qint64);
+QImage preview(const QByteArray &raw);
 } // namespace compress
 Q_DECLARE_METATYPE(compress::Result)

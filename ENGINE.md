@@ -8,10 +8,28 @@
 | native/main.cpp | Win顺 JSON-RPC、单窗口请求转发、CLI、工作进程入口 |
 | native/desktop_ui.cpp、ui/Main.qml | 原有 QML 界面、队列、文件选择、拖放、主题与参数快照 |
 | native/compression.cpp | 模式、候选策略、时间预算、实际解码验证、最优结果 |
+| native/svg/src/main.rs | SVG 静态内容检查、矢量精简、渲染和结果比对 |
 | native/quality.cpp | 特征、结构/局部误差、透明双底、二维码和 SSIMULACRA2 |
 | native/codec_io.cpp、containers.cpp | 各格式编码、元数据、位深、动画与容器检查 |
 | native/tasks.cpp | Job Object、取消/超时、已验证候选暂存、排他发布 |
 | native/shell_menu.cpp | 当前用户资源管理器菜单，安装来源及冲突检查 |
+
+## SVG
+
+`bin/svg-tool.exe` 从标准输入读取 UTF-8 XML，限制节点数，拒绝自定义实体，禁用文件和数据资源解析。优化直接修改原 XML 的局部字节范围，保留文本与命名空间。严格模式仅清理容器中多余的排版空白。常规模式还处理普通注释、路径格式、十六进制颜色和同级重复渐变。带样式表时跳过属性改写。极限模式尝试把路径坐标舍入到两位小数。
+
+候选按长边 256 和 1024 像素分别渲染比对。常规与严格模式要求两次像素相同。极限模式仅接受每通道最大误差不超过 12、平均绝对误差不超过 0.1 的候选，失败后尝试常规及严格策略。只保留更小的合格结果。有限尺寸比对不保证所有浏览器和缩放倍率下显示完全相同。
+
+转位图直接按目标尺寸渲染，以预乘 RGBA 传给原有编码器。智能和高清 PNG 只采用逐像素验证的候选，避免渐变色带。严格无损转位图的比较基准是目标尺寸下的渲染像素，JPEG 等不支持严格无损转换的格式仍会报错。
+
+命令行示例（绿色版可替换为 `ImageCompress.exe`）
+
+```powershell
+.\WinShunImageCompress.exe --process logo.svg --mode smart
+.\WinShunImageCompress.exe --process logo.svg --format png --svg-scale 2
+.\WinShunImageCompress.exe --process logo.svg --format webp --svg-width 1024
+.\WinShunImageCompress.exe --process logo.svg --format jpg --svg-width 1200 --svg-height 630
+```
 
 ## 候选选择
 

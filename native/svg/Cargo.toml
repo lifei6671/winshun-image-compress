@@ -1,0 +1,12 @@
+[package]
+name = "svg-tool"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
+oxvg_path = "0.0.10"
+
+[profile.release]
+strip = true

@@ -50,6 +50,21 @@ def fixture(path):
                      +chunk(b"IDAT", zlib.compress(pixels, 0))+chunk(b"IEND", b""))
 
 
+def smoke_svg(work, run):
+    drawing = work/"vector.svg"
+    source = b'<svg viewBox="0 0 80 40">\n  <path fill="#336699" d="M 0 0 L 40 0 L 40 40 L 0 40 Z"/>\n</svg>'
+    drawing.write_bytes(source)
+    args = ["--process", drawing, "--output-dir", work]
+    optimized = Path(run(args)["output"])
+    if optimized.name != "vector-compressed.svg" or not (0 < optimized.stat().st_size < len(source)):
+        raise ValueError("SVG optimization failed")
+    png = Path(run([*args, "--format", "png", "--svg-width", "160"])["output"])
+    if png.name != "vector-converted.png" or png.read_bytes()[16:24] != struct.pack(">II", 160, 80):
+        raise ValueError("SVG conversion size mismatch")
+    if drawing.read_bytes() != source:
+        raise ValueError("Original SVG was modified")
+
+
 def smoke_settings(root, work, env):
     """Exercise the resident settings entry and host hotkey handshake."""
     data = work/"settings-data"
@@ -118,6 +133,7 @@ def smoke_native(root, work, host, ci):
     source = work/"source.png"
     fixture(source)
     initial = hashlib.sha256(source.read_bytes()).digest()
+    smoke_svg(work, run)
     for fmt in ("png","jpg","webp","avif","heic"):
         data = run(["--process", source, "--mode","smart","--format",fmt,"--output-dir",work])
         output = Path(data["output"])

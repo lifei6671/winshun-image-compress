@@ -59,7 +59,8 @@
               "tif",
               "tiff",
               "gif",
-              "ico"
+              "ico",
+              "svg"
             ],
             "max": 200,
             "title": "图片压缩与格式转换…"

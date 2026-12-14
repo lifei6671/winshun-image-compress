@@ -422,6 +422,25 @@ static int windowTest(int argc, char **argv) {
             }
             desktop.applyAppearance(dark);
             settings.applyAppearance(dark);
+            desktop.setMode("smart");
+            auto *svgSize = mainWindow->findChild<QQuickItem *>("svgSize");
+            auto *preset = mainWindow->findChild<QQuickItem *>("svgPreset");
+            auto *svgWidth = mainWindow->findChild<QQuickItem *>("svgWidth");
+            require(svgSize && preset && svgWidth && !svgSize->isVisible(), "Original format hides SVG size");
+            desktop.setOutputFormat("png");
+            preset->setProperty("currentIndex", 3);
+            QMetaObject::invokeMethod(preset, "activated", Q_ARG(int, 3));
+            svgWidth->setProperty("text", "1024");
+            QMetaObject::invokeMethod(svgWidth, "textEdited");
+            app.processEvents();
+            require(svgWidth->isVisible() && desktop.options().svgWidth == 1024 &&
+                    desktop.options().svgHeight == 0 && desktop.options("jpeg").svgWidth == 0,
+                    "Custom SVG size applies only to current output");
+            if (argc > 3)
+                require(mainWindow->grabWindow().save(QString::fromLocal8Bit(argv[3]) + "/svg-size.png"),
+                        "SVG custom controls screenshot");
+            desktop.setOutputFormat("auto");
+            require(!svgSize->isVisible() && desktop.options().svgWidth == 0, "Reset to original SVG");
             mainWindow->resize(800, 688);
             auto *combo = mainWindow->findChild<QQuickItem *>("compressionMode");
             auto *popup = combo->property("popup").value<QObject *>();
@@ -464,6 +483,41 @@ static int windowTest(int argc, char **argv) {
             desktop.openImage(ids.first());
             require(waitForPreview(app, viewer) && picture->property("sourceSize").toSize() == sourceImage.size(), "unconverted row previews original");
             viewer->close();
+            QFile drawing(temp.filePath("drawing.SVG"));
+            require(drawing.open(QIODevice::WriteOnly) &&
+                    drawing.write("<svg viewBox='0 0 50 25'><circle r='10'/></svg>") > 0, "Write SVG preview");
+            drawing.close();
+            const auto svgIds = desktop.addPaths({drawing.fileName()});
+            require(svgIds.size() == 1, "Import uppercase SVG");
+            desktop.openImage(svgIds.first());
+            require(waitForPreview(app, viewer) && picture->property("sourceSize").toSize() == QSize(50,25),
+                    "SVG preview in built-in viewer");
+            viewer->close();
+            desktop.setMode("lossless");
+            desktop.setOutputFormat("jpg");
+            preset->setProperty("currentIndex", 0);
+            QMetaObject::invokeMethod(preset, "activated", Q_ARG(int, 0));
+            auto *drawingRow = rows->entry(svgIds.first());
+            drawingRow->state = QStringLiteral("失败");
+            drawingRow->error = QStringLiteral("SVG 无法无损转为 JPG。请选择「高质量 JPEG」，或将输出格式改为 PNG。");
+            rows->refresh(drawingRow->id);
+            auto *imageList = mainWindow->findChild<QQuickItem *>("imageList");
+            QQuickItem *delegate = nullptr;
+            app.processEvents();
+            require(imageList && QMetaObject::invokeMethod(imageList, "itemAtIndex",
+                    Q_RETURN_ARG(QQuickItem *, delegate), Q_ARG(int, 2)) && delegate, "Failed row delegate");
+            auto *reason = findVisual(delegate, "failureReason");
+            require(reason && reason->isVisible() && reason->property("text").toString() == drawingRow->error &&
+                    !desktop.selectedIds().contains(drawingRow->id) && reason->y() + reason->height() <= delegate->height(),
+                    "Unselected failed row shows reason without hover");
+            if (argc > 3)
+                require(mainWindow->grabWindow().save(QString::fromLocal8Bit(argv[3]) + "/svg-failure.png"),
+                        "SVG failure screenshot");
+            drawingRow->error.clear();
+            drawingRow->state = QStringLiteral("排队中");
+            rows->refresh(drawingRow->id);
+            app.processEvents();
+            require(!reason->isVisible() && delegate->height() == 44, "Retry clears failed row detail");
             rows->entry(ids.first())->result = compress::Result{sourcePath, temp.filePath("missing-output.png"), {}};
             desktop.openImage(ids.first());
             require(!viewer->isVisible() && desktop.notice().contains("missing-output.png"), "missing converted file reports failure without substituting original");

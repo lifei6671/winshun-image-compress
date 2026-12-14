@@ -4,11 +4,37 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 MIB = 1024 * 1024
+
+
+def svg_notices():
+    metadata = json.loads(subprocess.check_output([
+        "cargo", "metadata", "--offline", "--locked", "--format-version", "1",
+        "--manifest-path", str(ROOT/"native/svg/Cargo.toml"), "--filter-platform", "x86_64-pc-windows-msvc"
+    ]))
+    extra = (ROOT/"third_party/licenses/svg-MIT.txt").read_text(encoding="utf8")
+    notices = [extra]
+    texts = {}
+    for crate in metadata["packages"]:
+        if not crate["source"]:
+            continue
+        name = crate["name"]
+        notices.append(f'{name} {crate["version"]} - {crate["license"]}')
+        files = [p for p in Path(crate["manifest_path"]).parent.iterdir()
+                 if p.is_file() and p.name.upper().startswith(("LICENSE", "COPYING", "UNLICENSE", "NOTICE"))]
+        # nunny offers Apache-2.0, whose full text is shared with resvg below.
+        if not files and name not in extra and not (name == "nunny" and "Apache-2.0" in crate["license"]):
+            raise ValueError(f"Missing SVG dependency notices: {name}")
+        for path in sorted(files):
+            texts.setdefault(path.read_text(encoding="utf8").strip(), []).append(f"{name}/{path.name}")
+    for body, names in texts.items():
+        notices.extend(["", ", ".join(names), body])
+    return "\n".join(notices).encode("utf8")
 
 
 def build(stage, output, dependencies):
@@ -20,6 +46,8 @@ def build(stage, output, dependencies):
         raise ValueError("Native manifest entry does not match the launcher")
     hashes = dict(cli)
     files = {name: ROOT/name for name in cli}
+    files["bin/svg-tool.exe"] = stage/"bin/svg-tool.exe"
+    files["third_party/svg/Cargo.lock"] = ROOT/"native/svg/Cargo.lock"
     for name in ("plugin.json", "README.md", "ENGINE.md", "RELEASE.md", "NATIVE-MIGRATION.md", "CHANGELOG.md",
                  "LICENSE", "THIRD-PARTY.md", "COPYRIGHT-libimagequant",
                  "LICENSE-WinShun-SDK.txt",
@@ -53,6 +81,9 @@ def build(stage, output, dependencies):
     with tempfile.TemporaryDirectory(dir=output) as temp:
         pending = Path(temp)/name
         contents = {}
+        notices = Path(temp)/"NOTICES.txt"
+        notices.write_bytes(svg_notices())
+        files["third_party/svg/NOTICES.txt"] = notices
         total = 0
         with zipfile.ZipFile(pending, "w") as archive:
             def write(path, data):

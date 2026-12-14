@@ -19,6 +19,87 @@ static void require(bool okay, const char *message) {
     if (!okay)
         throw std::runtime_error(message);
 }
+static void testSvg(const QTemporaryDir &temp) {
+    const QByteArray svg = R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20">
+    <!-- exported drawing -->
+    <path fill="#ff0000" d="M 0 0 L 20 0 L 20 20 L 0 20 Z"/>
+    <title>  A  B  </title>
+</svg>)";
+    auto process = [&](const QByteArray &input, const compress::Options &options) {
+        QFile file(temp.filePath("drawing.SVG"));
+        require(file.open(QIODevice::WriteOnly) && file.write(input) == input.size(), "Write SVG");
+        file.close();
+        QByteArray output;
+        compress::process(file.fileName(), compress::Options::fromJson(options.json()),
+            [&](const QByteArray &bytes, const QString &, const QString &suffix, bool same, const QJsonObject &) {
+                require((options.format == "auto" && same && suffix == ".svg") ||
+                        (!same && suffix == "." + options.format), "SVG conversion naming");
+                output = bytes;
+            }, QDateTime::currentMSecsSinceEpoch() + 5000);
+        return output;
+    };
+    compress::Options o;
+    const auto small = process(svg, o);
+    require(small.size() < svg.size() && small.contains("<title>  A  B  </title>") &&
+            small.contains("#f00") && !small.contains("exported"), "SVG keeps vector and text");
+    const auto original = compress::preview(svg);
+    const QByteArray gradient = R"(<linearGradient id="first"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>)";
+    const auto gradients = QByteArray("<svg viewBox='0 0 200 100'><defs>") + gradient +
+        QByteArray(gradient).replace("first", "second") +
+        "</defs><rect width='200' height='100' fill='url(#second)'/></svg>";
+    auto dedup = process(gradients, o);
+    require(dedup.contains("href=\"#first\"") && compress::preview(gradients) == compress::preview(dedup),
+            "Duplicate SVG gradients keep both IDs and their appearance");
+    o.format = "png";
+    require(compress::preview(gradients).convertToFormat(QImage::Format_RGBA8888) ==
+            compress::preview(process(gradients, o)).convertToFormat(QImage::Format_RGBA8888),
+            "SVG smart PNG preserves gradients");
+    o.format = "auto";
+    require(original.size() == QSize(40,20) && original == compress::preview(small) &&
+            original.pixelColor(4,3) == QColor(Qt::red) && original.pixelColor(30,3).alpha() == 0,
+            "SVG viewBox, preview and alpha");
+    o.mode = "lossless";
+    const auto strict = process(svg, o);
+    require(strict.size() < svg.size() && strict.contains("exported") && strict.contains("M 0 0"),
+            "Strict SVG preserves comments and path data");
+    o.format = "jpg";
+    QString reason;
+    try {
+        process(svg, o);
+    } catch (const std::exception &e) {
+        reason = QString::fromUtf8(e.what());
+    }
+    require(reason.contains("SVG") && reason.contains("JPG") && reason.contains("高质量 JPEG") &&
+            reason.contains("PNG"), "Strict SVG to JPG explains compatible choices");
+    o.format = "png";
+    o.svgScale = 3;
+    require(compress::preview(process(svg, o)).size() == QSize(120,60), "SVG scale");
+    o.svgScale = 1;
+    o.svgWidth = 90;
+    require(compress::preview(process(svg, o)).size() == QSize(90,45), "SVG automatic height");
+    o.svgHeight = 90;
+    const auto square = compress::preview(process(svg, o));
+    const auto overflow = process("<svg viewBox='0 0 40 20'><circle cx='20' cy='10' r='40'/></svg>", o);
+    require(compress::preview(overflow).pixelColor(45,3).alpha() == 0, "Clip excess SVG geometry");
+    require(square.size() == QSize(90,90) && square.pixelColor(10,10).alpha() == 0 &&
+            square.pixelColor(10,45) == QColor(Qt::red), "SVG fit inside exact canvas");
+    o.svgWidth = 0;
+    require(compress::preview(process(svg, o)).size() == QSize(180,90), "SVG automatic width");
+    for (const auto &content : {"<script/>", "<image href='file:///C:/x.png'/>", "<animate/>",
+                                "<foreignObject/>", "<style>@import 'external';</style>"}) {
+        const auto complex = QByteArray("<svg>") + content + "</svg>";
+        require(process(complex, {}) == complex, "Complex SVG must remain byte-identical");
+        bool rejected = false;
+        try { process(complex, o); } catch (const std::exception &) { rejected = true; }
+        require(rejected, "Complex SVG must not be flattened");
+    }
+    for (const auto &invalid : {"<svg>", "<xml/>", "<svg width='100000' height='1'/>",
+                                "<!DOCTYPE svg [<!ENTITY a 'A'>]><svg><text>&a;</text></svg>"}) {
+        bool rejected = false;
+        try { compress::preview(invalid); } catch (const std::exception &) { rejected = true; }
+        require(rejected, "Malformed or oversized SVG");
+    }
+}
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     try {
@@ -28,7 +109,9 @@ int main(int argc, char **argv) {
         const auto jpeg = compress::Options::fromJson({{"mode", "jpeg"}});
         require(jpeg.mode == "lossy" && jpeg.format == "jpg" && jpeg.quality == 90, "JPEG shortcut");
         for (const auto &bad : QList<QJsonObject>{
-                 {{"quality", 0}}, {{"quality", 96}}, {{"mode", "invalid"}}, {{"format", "gifx"}}}) {
+                 {{"quality", 0}}, {{"quality", 96}}, {{"mode", "invalid"}}, {{"format", "gifx"}},
+                 {{"format", "svg"}}, {{"svgScale", 4}}, {{"svgWidth", -1}}, {{"svgHeight", 32769}},
+                 {{"svgWidth", 8000}, {"svgHeight", 8000}}, {{"svgScale", 2}, {"svgWidth", 32}}}) {
             bool rejected = false;
             try {
                 compress::Options::fromJson(bad);
@@ -80,6 +163,7 @@ int main(int argc, char **argv) {
         require(!compress::evaluate(two, one).qrEqual, "Duplicate QR instances must not disappear");
         QTemporaryDir temp;
         require(temp.isValid(), "Temporary directory");
+        testSvg(temp);
         codec::Image heicSource;
         heicSource.format = "png";
         heicSource.pixels = QImage(32, 32, QImage::Format_RGB32);

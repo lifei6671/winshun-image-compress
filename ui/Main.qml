@@ -86,6 +86,22 @@ ApplicationWindow {
     component ActionButton: AppButton { theme: win }
 
     component FieldCombo: AppComboBox { theme: win }
+    component SvgDimension: TextField {
+        Layout.preferredWidth: 110
+        implicitHeight: win.controlHeight
+        placeholderText: "自动"
+        placeholderTextColor: win.muted
+        color: win.ink
+        font.pixelSize: win.bodySize
+        horizontalAlignment: Text.AlignHCenter
+        selectByMouse: true
+        selectionColor: win.textSelection
+        selectedTextColor: win.ink
+        validator: IntValidator { bottom: 1; top: 32768 }
+        inputMethodHints: Qt.ImhDigitsOnly
+        onTextEdited: svgSize.updateSize()
+        background: AppFieldSurface { theme: win; focused: parent.activeFocus; hovered: parent.hovered }
+    }
 
     ColumnLayout {
         objectName: "mainContent"
@@ -103,7 +119,7 @@ ApplicationWindow {
         }
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 76
+            implicitHeight: svgSize.visible ? 48 : 76
             radius: 6
             color: imageDrop.containsDrag ? win.hover : win.surface
             border.width: imageDrop.containsDrag ? 0.5 : 0
@@ -217,6 +233,40 @@ ApplicationWindow {
             }
         }
         RowLayout {
+            id: svgSize
+            objectName: "svgSize"
+            visible: backend.outputFormat !== "auto"
+            Layout.fillWidth: true
+            spacing: 10
+            readonly property bool custom: svgPreset.currentIndex === 3
+            function updateSize() {
+                if (custom)
+                    backend.setSvgSize(1, svgWidth.text === "" ? 0 : Number(svgWidth.text) || -1,
+                                         svgHeight.text === "" ? 0 : Number(svgHeight.text) || -1)
+                else
+                    backend.setSvgSize(svgPreset.currentIndex + 1, 0, 0)
+            }
+            Label { text: "SVG 转换尺寸"; color: win.muted; font.pixelSize: win.captionSize }
+            FieldCombo {
+                id: svgPreset
+                objectName: "svgPreset"
+                Layout.preferredWidth: 132
+                model: ["原尺寸", "2 倍", "3 倍", "自定义"]
+                onActivated: svgSize.updateSize()
+                Accessible.name: "SVG 转换尺寸"
+            }
+            RowLayout {
+                visible: svgSize.custom
+                spacing: 8
+                Label { text: "宽"; color: win.muted; font.pixelSize: win.captionSize }
+                SvgDimension { id: svgWidth; objectName: "svgWidth"; Accessible.name: "SVG 宽度（像素）" }
+                Label { text: "高"; color: win.muted; font.pixelSize: win.captionSize }
+                SvgDimension { id: svgHeight; objectName: "svgHeight"; Accessible.name: "SVG 高度（像素）" }
+                Label { text: "px"; color: win.muted; font.pixelSize: win.captionSize }
+            }
+            Item { Layout.fillWidth: true }
+        }
+        RowLayout {
             Layout.fillWidth: true
             spacing: 10
             TextField {
@@ -290,10 +340,12 @@ ApplicationWindow {
                         required property bool finished
                         required property int index
                         width: images.width
-                        height: 44
+                        height: 44 + (row.failed ? failureReason.implicitHeight : 0)
                         color: backend.selectedIds.indexOf(rowId) >= 0 ? win.hover : mouse.containsMouse ? win.control : "transparent"
                         RowLayout {
-                            anchors.fill: parent
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            height: row.failed ? 36 : 44
                             anchors.leftMargin: 12
                             anchors.rightMargin: 12
                             spacing: 12
@@ -301,6 +353,22 @@ ApplicationWindow {
                             Label { text: row.beforeSize; color: win.muted; font.pixelSize: win.bodySize; Layout.preferredWidth: 82; horizontalAlignment: Text.AlignRight }
                             Label { text: row.afterSize; color: win.ink; font.pixelSize: win.bodySize; Layout.preferredWidth: 82; horizontalAlignment: Text.AlignRight }
                             Label { text: row.stateText; color: row.failed ? win.error : row.finished ? win.success : win.muted; elide: Text.ElideRight; font.pixelSize: win.captionSize; Layout.preferredWidth: 112; horizontalAlignment: Text.AlignRight }
+                        }
+                        Label {
+                            id: failureReason
+                            objectName: "failureReason"
+                            visible: row.failed
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.margins: 12
+                            y: 36
+                            text: row.failed ? row.detailText.trim() : ""
+                            textFormat: Text.PlainText
+                            color: win.error
+                            font.pixelSize: win.captionSize
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
                         }
                         MouseArea {
                             id: mouse

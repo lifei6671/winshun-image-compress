@@ -25,10 +25,19 @@
 
 两版的功能和限制一致，图片处理完全在本地完成。
 
+## SVG 压缩与转换
+
+选「原格式」可压缩静态 SVG 并保留矢量图。严格无损仅清理图形容器间的排版空白。智能、高清和自定义质量还会精简路径、颜色和重复渐变。极限模式会尝试降低路径坐标精度。没有更小且通过检查的结果时保留原文件内容。
+
+选 PNG、JPG、WebP、AVIF、HEIC 或 TIFF 可将 SVG 转为位图。在「SVG 转换尺寸」中选择原尺寸、2 倍、3 倍或自定义。只填宽或高时按比例计算另一边。两边都填时按指定画布居中等比缩放，空白区域透明，JPG 使用白底。每边最多 32768 像素，总计最多 3600 万像素。批次中的位图维持原尺寸。需要指定尺寸时，请在拖入前设置，或关闭「拖入后自动压缩」。
+
+使用 UTF-8 SVG，文字按本机字体渲染。含脚本、动画、外部资源、嵌入图片或 foreignObject 的 SVG 原格式保留原始内容，不能转换或预览。工具不加载外部资源，不提供位图转 SVG。
+
 ## 格式与保护范围
 
 | 格式 | 处理范围 |
 | --- | --- |
+| SVG | 静态矢量优化、预览、按指定尺寸转位图。 |
 | PNG | libimagequant 量化、Oxipng 无损优化，保留索引图；动画 APNG 保留原结构。 |
 | JPEG | MozJPEG、自适应色度采样；严格模式仅 jpegtran 系数转码或原字节保留。 |
 | WebP | 有损与无损候选择优，核对透明像素，动画保留帧与时序。 |
@@ -69,7 +78,7 @@
 
 ## 开发与验证
 
-开发需要 Windows x64、Visual Studio 2022 C++ 工作负载、Windows SDK、Git，以及仅用于构建脚本的 Python 3.14。脚本下载带哈希锁的 Qt 6.12.0 SDK 和原生库；这些开发工具不进入用户运行包。
+开发需要 Windows x64、Visual Studio 2022 C++ 工作负载、Windows SDK、Git、Rust stable（x86_64-pc-windows-msvc，含 Cargo）和 Python 3.14。脚本下载带哈希锁的 Qt 6.12.0 SDK 和原生库。用户无需安装这些开发工具。
 
 ```powershell
 ./tools/build-native.ps1 -Dependencies C:/BuildCache/winshun-image

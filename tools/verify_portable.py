@@ -12,7 +12,7 @@ import tempfile
 import time
 import zipfile
 
-from verify_package import fixture
+from verify_package import fixture, smoke_svg
 
 
 def clean_environment(work):
@@ -126,6 +126,7 @@ def smoke(root, work, env):
     source = work/"source.png"
     fixture(source)
     original = source.read_bytes()
+    smoke_svg(work, lambda args: run(root, args, env))
     for fmt in ("png","jpg","webp","avif","heic"):
         value = run(root,["--process",source,"--mode","smart","--format",fmt,"--output-dir",work],env)
         path = Path(value["output"])

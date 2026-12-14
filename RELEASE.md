@@ -4,7 +4,7 @@
 
 ## 本地构建与验收
 
-安装 VS 2022 C++ 桌面开发、Windows SDK、Git 和开发用 Python 3.14：
+安装 VS 2022 C++ 桌面开发、Windows SDK、Git、Rust stable（x86_64-pc-windows-msvc，含 Cargo）和开发用 Python 3.14。CMake 使用 `native/svg/Cargo.lock` 编译静态链接 CRT 的 SVG 工具，打包时从本次构建的 Cargo 缓存离线收集许可证。
 
 ```powershell
 ./tools/build-native.ps1 -Dependencies C:/BuildCache/winshun-image

@@ -27,9 +27,23 @@ add_library(heif SHARED IMPORTED)
 set_target_properties(heif PROPERTIES IMPORTED_IMPLIB "${NATIVE_DEPS}/heif/lib/heif.lib"
     INTERFACE_INCLUDE_DIRECTORIES "${NATIVE_DEPS}/heif/include")
 
+find_program(CARGO cargo REQUIRED)
+set(svg_dir "${CMAKE_CURRENT_SOURCE_DIR}/native/svg")
+set(svg_tool "${CMAKE_CURRENT_BINARY_DIR}/bin/svg-tool.exe")
+add_custom_command(OUTPUT "${svg_tool}"
+    COMMAND "${CMAKE_COMMAND}" -E env "RUSTFLAGS=-C target-feature=+crt-static"
+        "${CARGO}" build --release --locked --manifest-path "${svg_dir}/Cargo.toml"
+        --target-dir "${CMAKE_CURRENT_BINARY_DIR}/svg-build"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/bin"
+    COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_BINARY_DIR}/svg-build/release/svg-tool.exe" "${svg_tool}"
+    DEPENDS native/svg/Cargo.toml native/svg/Cargo.lock native/svg/src/main.rs VERBATIM)
+add_custom_target(svg_tool_build DEPENDS "${svg_tool}")
+install(PROGRAMS "${svg_tool}" DESTINATION bin)
+
 add_library(compression STATIC native/compression.cpp native/codec_io.cpp native/containers.cpp
     native/tasks.cpp native/tasks.h native/quality.cpp)
 set_target_properties(compression PROPERTIES AUTOMOC ON)
+add_dependencies(compression svg_tool_build)
 target_include_directories(compression PUBLIC native)
 target_link_libraries(compression PUBLIC Qt6::Core Qt6::Gui ZXing::ZXing avif
     WebP::webp WebP::webpdemux WebP::libwebpmux TIFF::TIFF JPEG::JPEG GIF::GIF ZLIB::ZLIB lcms2::lcms2 heif imagequant)

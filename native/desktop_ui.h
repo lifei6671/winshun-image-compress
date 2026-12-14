@@ -92,6 +92,7 @@ public:
     void setOutputDir(const QString &);
     void setAutoDrop(bool);
 public slots:
+    void setSvgSize(int scale, int width, int height);
     void dropUrls(const QVariantList &);
     void pickFiles();
     void pickFolder();
@@ -134,6 +135,7 @@ private:
     QJsonObject mAppearance;
     QStringList mSelected;
     int mQuality = 80;
+    int mSvgScale = 1, mSvgWidth = 0, mSvgHeight = 0;
     bool mAuto = true, mDark = true, mClosing = false, mDisposed = false;
     bool mScheduled = false, mClosedEmitted = false;
 };

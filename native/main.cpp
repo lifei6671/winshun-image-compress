@@ -281,6 +281,12 @@ static int processCli(QCoreApplication &app, const QStringList &args) {
                           {"outputDir", value(args, "--output-dir")}};
     if (args.contains("--quality"))
         values.insert("quality", value(args, "--quality").toInt());
+    for (const auto &key : {QStringLiteral("scale"), QStringLiteral("width"), QStringLiteral("height")}) {
+        const QString flag = "--svg-" + key;
+        if (!args.contains(flag)) continue;
+        const int n = value(args, flag).toInt();
+        values.insert("svg" + key.left(1).toUpper() + key.mid(1), n > 0 ? n : -1);
+    }
     try {
         options = compress::Options::fromJson(values);
     } catch (const std::exception &e) {
