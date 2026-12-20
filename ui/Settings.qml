@@ -360,7 +360,9 @@ ApplicationWindow {
                                     readonly property real topY: win.controlHeight
                                     readonly property real submenuHeaderY: topY + zoneHeight("top") + 6
                                     readonly property real submenuY: submenuHeaderY + win.controlHeight
-                                    readonly property real naturalHeight: submenuY + zoneHeight("submenu")
+                                    readonly property real convertHeaderY: submenuY + zoneHeight("submenu") + 6
+                                    readonly property real convertY: convertHeaderY + win.controlHeight
+                                    readonly property real naturalHeight: convertY + zoneHeight("convert")
                                     property string pressedId: ""
                                     property string sourcePlacement: ""
                                     property string targetPlacement: ""
@@ -387,7 +389,7 @@ ApplicationWindow {
                                         return countEntries(placement) + (dragging ? (targetPlacement === placement ? 1 : 0) - (sourcePlacement === placement ? 1 : 0) : 0)
                                     }
                                     function zoneHeight(placement) { return Math.max(1, previewCount(placement)) * rowHeight + 4 }
-                                    function areaY(placement) { return placement === "top" ? topY : submenuY }
+                                    function areaY(placement) { return placement === "top" ? topY : placement === "convert" ? convertY : submenuY }
                                     function beginDrag(index, pointerY) {
                                         const item = entries[index]
                                         if (!item) return
@@ -409,7 +411,9 @@ ApplicationWindow {
                                         const delta = pointerY - pressY
                                         if (!dragging && Math.abs(delta) < threshold) return
                                         dragging = true
-                                        targetPlacement = pointerY < 0 || pointerY > height ? "" : pointerY < submenuHeaderY ? "top" : "submenu"
+                                        const group = entries.find(item => item.id === pressedId).group
+                                        const area = pointerY < submenuHeaderY ? "top" : pointerY < convertHeaderY ? "submenu" : "convert"
+                                        targetPlacement = pointerY >= 0 && pointerY <= height && (area === "top" || area === group) ? area : ""
                                         dragY = Math.max(0, Math.min(height - rowHeight, sourceY + delta))
                                         const count = countEntries(targetPlacement) - (targetPlacement === sourcePlacement ? 1 : 0)
                                         const position = targetPlacement === sourcePlacement
@@ -470,20 +474,24 @@ ApplicationWindow {
                                         font.weight: Font.Bold
                                         verticalAlignment: Text.AlignVCenter
                                     }
-                                    Row {
-                                        x: 10; y: menuRows.submenuHeaderY
-                                        height: win.controlHeight
-                                        spacing: 8
-                                        Image { anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; source: "../assets/image-compress.png" }
-                                        Label { anchors.verticalCenter: parent.verticalCenter; text: "图片压缩子菜单"; color: win.ink; font.weight: Font.Bold }
-                                        Label { anchors.verticalCenter: parent.verticalCenter; text: "›"; color: win.muted }
+                                    Repeater {
+                                        model: ["submenu", "convert"]
+                                        delegate: Row {
+                                            required property string modelData
+                                            x: 10; y: menuRows.areaY(modelData) - win.controlHeight
+                                            height: win.controlHeight
+                                            spacing: 8
+                                            Image { anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; source: "../assets/image-compress.png" }
+                                            Label { anchors.verticalCenter: parent.verticalCenter; text: modelData === "convert" ? "格式转换" : "图片压缩"; color: win.ink; font.weight: Font.Bold }
+                                            Label { anchors.verticalCenter: parent.verticalCenter; text: "›"; color: win.muted }
+                                        }
                                     }
                                     Repeater {
-                                        model: ["top", "submenu"]
+                                        model: ["top", "submenu", "convert"]
                                         delegate: Rectangle {
                                             required property string modelData
                                             objectName: "menuLevel-" + modelData
-                                            x: modelData === "submenu" ? menuRows.submenuIndent : 0
+                                            x: modelData !== "top" ? menuRows.submenuIndent : 0
                                             y: menuRows.areaY(modelData)
                                             width: menuRows.width - x
                                             height: menuRows.zoneHeight(modelData)
@@ -509,7 +517,7 @@ ApplicationWindow {
                                         required property int index
                                         required property var modelData
                                         function focusHandle() { dragHandle.forceActiveFocus() }
-                                        x: modelData.placement === "submenu" ? menuRows.submenuIndent : 0
+                                        x: modelData.placement !== "top" ? menuRows.submenuIndent : 0
                                         width: menuRows.width - x
                                         height: win.controlHeight
                                         y: menuRows.rowY(index)
@@ -530,7 +538,7 @@ ApplicationWindow {
                                                     menuRows.keyboardMove(menuRow.modelData.id, event.key === Qt.Key_Up ? -1 : 1)
                                                 } else if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
                                                     event.accepted = true
-                                                    menuRows.keyboardPlace(menuRow.modelData.id, event.key === Qt.Key_Left ? "top" : "submenu")
+                                                    menuRows.keyboardPlace(menuRow.modelData.id, event.key === Qt.Key_Left ? "top" : menuRow.modelData.group)
                                                 }
                                             }
                                             Text {
@@ -602,7 +610,7 @@ ApplicationWindow {
                                     }
                                     Rectangle {
                                         visible: menuRows.dragging && menuRows.targetPlacement.length > 0
-                                        x: menuRows.targetPlacement === "submenu" ? menuRows.submenuIndent : 0
+                                        x: menuRows.targetPlacement !== "top" ? menuRows.submenuIndent : 0
                                         width: menuRows.width - x
                                         height: win.controlHeight
                                         y: menuRows.areaY(menuRows.targetPlacement) + 2 + menuRows.targetIndex * menuRows.rowHeight
@@ -615,7 +623,7 @@ ApplicationWindow {
                                         objectName: "menuDragGhost"
                                         visible: menuRows.dragging
                                         z: 2
-                                        x: (menuRows.targetPlacement || menuRows.sourcePlacement) === "submenu" ? menuRows.submenuIndent : 0
+                                        x: (menuRows.targetPlacement || menuRows.sourcePlacement) !== "top" ? menuRows.submenuIndent : 0
                                         y: menuRows.dragY
                                         width: menuRows.width - x
                                         height: win.controlHeight

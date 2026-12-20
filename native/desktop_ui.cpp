@@ -77,6 +77,7 @@ private:
 
 namespace {
 const QSet<QString> extensions = {"png", "jpg", "jpeg", "jfif", "webp", "avif", "heic", "heif", "bmp", "tif", "tiff", "gif", "ico", "svg"};
+bool isSvgPath(const QString &path) { return path.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive); }
 QString detail(const ImageEntry &item) {
     if (!item.error.isEmpty()) return item.error;
     if (item.result) return item.result->note + QStringLiteral("；") + item.result->output;
@@ -180,7 +181,8 @@ void ImageRows::refresh(const QString &id) {
 void ImageRows::clear() { beginResetModel(); mEntries.clear(); endResetModel(); }
 
 DesktopController::DesktopController(compress::NativeTask *task, const QString &stateDir, const QString &resourceRoot, QObject *parent)
-    : QObject(parent), mTask(task), mStateDir(stateDir), mResourceRoot(resourceRoot), mRows(this) {
+    : QObject(parent), mTask(task), mStateDir(stateDir), mResourceRoot(resourceRoot) {
+    mConversion.quality = 90;
     QFile file(QDir(mStateDir).filePath("appearance.json"));
     if (file.open(QIODevice::ReadOnly)) {
         mAppearance = QJsonDocument::fromJson(file.readAll()).object();
@@ -267,27 +269,39 @@ void DesktopController::dispose() {
     if (mTask && mTask->busy()) mTask->cancel();
     mQml.reset(); mWindow = nullptr; mPreviewWindow = nullptr; mPreviewProvider = nullptr;
 }
-QString DesktopController::outputFormat() const { return mMode == "jpeg" ? QStringLiteral("jpg") : mFormat; }
+void DesktopController::setConverting(bool convert) {
+    if (converting() == convert) return;
+    mPage = convert ? &mConversion : &mCompression;
+    emit tabChanged();
+    emit settingsChanged();
+    emit selectionChanged();
+    emit stateChanged();
+}
+QString DesktopController::outputFormat() const { return converting() ? mFormat : QStringLiteral("auto"); }
 void DesktopController::setMode(const QString &value) {
-    static const QSet<QString> modes = {"smart","lossless","jpeg","high","extreme","lossy"};
-    if (!modes.contains(value) || value == mMode) return;
-    if (value == "jpeg") mQuality = 90;
-    mMode = value; emit settingsChanged();
+    static const QSet<QString> modes = {"smart","lossless","high","extreme","lossy"};
+    if (!modes.contains(value) || value == mPage->mode) return;
+    mPage->mode = value; emit settingsChanged();
 }
 void DesktopController::setOutputFormat(const QString &value) {
-    static const QSet<QString> formats = {"auto","png","jpg","webp","avif","heic","tiff"};
-    if (!formats.contains(value) || mFormat == value) return;
+    static const QSet<QString> formats = {"png","jpg","webp","gif","avif","heic","tiff"};
+    if (!converting() || !formats.contains(value) || mFormat == value) return;
     mFormat = value; emit settingsChanged();
 }
-void DesktopController::setQuality(int value) { if (value >= 1 && value <= 95 && value != mQuality) { mQuality = value; emit settingsChanged(); } }
-void DesktopController::setOutputDir(const QString &value) { if (value != mOutput) { mOutput = value; emit settingsChanged(); } }
-void DesktopController::setAutoDrop(bool value) { if (value != mAuto) { mAuto = value; emit settingsChanged(); } }
-bool DesktopController::busy() const { return !mCurrent.isEmpty() || !mPending.isEmpty() || (mTask && mTask->busy()); }
-bool DesktopController::canClose() const { return mClosing && !busy(); }
-void DesktopController::setNotice(const QString &value) { mNotice = value; emit stateChanged(); }
+void DesktopController::setQuality(int value) { if (value >= 1 && value <= 95 && value != mPage->quality) { mPage->quality = value; emit settingsChanged(); } }
+void DesktopController::setOutputDir(const QString &value) { if (value != mPage->output) { mPage->output = value; emit settingsChanged(); } }
+void DesktopController::setAutoDrop(bool value) { if (value != mPage->autoDrop) { mPage->autoDrop = value; emit settingsChanged(); } }
+bool DesktopController::busy() const {
+    return mRunning == mPage || std::any_of(mPending.cbegin(), mPending.cend(),
+        [this](const Work &work) { return work.page == mPage; });
+}
+bool DesktopController::canClose() const {
+    return mClosing && !mRunning && mPending.isEmpty() && (!mTask || !mTask->busy());
+}
+void DesktopController::setNotice(const QString &value) { mPage->notice = value; emit stateChanged(); }
 QString DesktopController::summary() const {
     int finished = 0, errors = 0; qint64 saved = 0;
-    for (const auto &item : mRows.entries()) {
+    for (const auto &item : mPage->rows.entries()) {
         if (item.result) { ++finished; saved += item.result->before - item.result->after; }
         else if (!item.error.isEmpty() && item.error != QStringLiteral("已停止")) ++errors;
     }
@@ -296,14 +310,25 @@ QString DesktopController::summary() const {
     if (errors) parts << QStringLiteral("失败 %1 张").arg(errors);
     return parts.join(QStringLiteral("，"));
 }
+bool DesktopController::hasSvgInput() const {
+    const auto &entries = mPage->rows.entries();
+    return std::any_of(entries.begin(), entries.end(), [](const ImageEntry &item) { return isSvgPath(item.path); });
+}
 compress::Options DesktopController::options(const QString &requestedMode) const {
-    const QString selected = requestedMode == "current" ? mMode : requestedMode;
+    return optionsFor(requestedMode, hasSvgInput());
+}
+compress::Options DesktopController::optionsFor(const QString &requestedMode, bool includeSvg) const {
+    const QString selected = requestedMode == "current" ? mPage->mode : requestedMode;
     compress::Options value;
     value.mode = selected == "jpeg" ? QStringLiteral("lossy") : selected;
-    value.format = selected == "jpeg" ? QStringLiteral("jpg") : requestedMode == "current" ? mFormat : QStringLiteral("auto");
-    value.quality = requestedMode == "current" ? mQuality : selected == "jpeg" ? 90 : 80;
-    value.outputDir = requestedMode == "current" ? mOutput : QString();
-    if (requestedMode == "current" && value.format != "auto") {
+    value.format = selected == "jpeg" ? QStringLiteral("jpg") : requestedMode == "current" ? outputFormat() : QStringLiteral("auto");
+    value.quality = requestedMode == "current" ? mPage->quality : selected == "jpeg" ? 90 : 80;
+    if (value.format == "jpg" && selected == "smart") {
+        value.mode = QStringLiteral("lossy");
+        value.quality = 90;
+    }
+    value.outputDir = requestedMode == "current" ? mPage->output : QString();
+    if (includeSvg && requestedMode == "current" && value.format != "auto") {
         value.svgScale = mSvgScale;
         value.svgWidth = mSvgWidth;
         value.svgHeight = mSvgHeight;
@@ -318,12 +343,22 @@ void DesktopController::setSvgSize(int scale, int width, int height) {
 QStringList DesktopController::addPaths(const QStringList &paths, bool autoStart, const QString &requestedMode) {
     if (mClosing || mDisposed) return {};
     try {
-        const auto settings = options(requestedMode);
+        const bool openPage = requestedMode == "compress" || requestedMode == "convert";
+        if (requestedMode != "current") {
+            setConverting(requestedMode == "convert" || requestedMode == "jpeg");
+            if (requestedMode == "jpeg") {
+                setOutputFormat("jpg");
+                setMode("smart");
+            } else if (!openPage) {
+                setMode(requestedMode);
+            }
+        }
         const auto files = collect(paths, 1000 - count());
+        const auto settings = optionsFor(openPage ? QStringLiteral("current") : requestedMode, autoStart && std::any_of(files.begin(), files.end(), isSvgPath));
         QStringList ids;
         for (const auto &path : files) {
-            const auto id = mRows.append(path, autoStart); ids.append(id);
-            if (autoStart) mPending.enqueue({id, settings});
+            const auto id = mPage->rows.append(path, autoStart); ids.append(id);
+            if (autoStart) mPending.enqueue({mPage, id, settings});
         }
         setNotice({});
         if (autoStart) scheduleNext();
@@ -337,28 +372,30 @@ void DesktopController::dropUrls(const QVariantList &values) {
         if (!url.isLocalFile()) { setNotice(QStringLiteral("请拖入本地图片或文件夹")); return; }
         paths.append(url.toLocalFile());
     }
-    addPaths(paths, mAuto);
+    addPaths(paths, mPage->autoDrop);
 }
 void DesktopController::select(const QString &id, bool extend) {
-    if (!mRows.entry(id)) return;
-    if (!extend) mSelected = {id};
-    else if (mSelected.contains(id)) mSelected.removeAll(id);
-    else mSelected.append(id);
+    if (!mPage->rows.entry(id)) return;
+    if (!extend) mPage->selected = {id};
+    else if (mPage->selected.contains(id)) mPage->selected.removeAll(id);
+    else mPage->selected.append(id);
     emit selectionChanged(); showDetail();
 }
 void DesktopController::showDetail() {
-    if (mSelected.isEmpty()) return;
-    if (const auto *item = mRows.entry(mSelected.first()))
+    if (mPage->selected.isEmpty()) return;
+    if (const auto *item = mPage->rows.entry(mPage->selected.first()))
         setNotice(item->error.isEmpty() ? detail(*item) : item->path);
 }
 void DesktopController::openFolder() {
-    const ImageEntry *item = !mSelected.isEmpty() ? mRows.entry(mSelected.first()) : mRows.entries().isEmpty() ? nullptr : &mRows.entries().last();
+    const auto &entries = mPage->rows.entries();
+    const ImageEntry *item = !mPage->selected.isEmpty() ? mPage->rows.entry(mPage->selected.first())
+                                                       : entries.isEmpty() ? nullptr : &entries.last();
     if (!item) return;
     const QString directory = QFileInfo(item->result ? item->result->output : item->path).absolutePath();
     if (!QDesktopServices::openUrl(QUrl::fromLocalFile(directory))) setNotice(QStringLiteral("无法打开输出文件夹：") + directory);
 }
 void DesktopController::openImage(const QString &id) {
-    const auto *item = mRows.entry(id);
+    const auto *item = mPage->rows.entry(id);
     if (!item || !mPreviewProvider || mDisposed || mClosing) return;
     const QString path = item->result ? item->result->output : item->path;
     if (!QFileInfo(path).isFile()) { setNotice(QStringLiteral("图片文件不存在：") + path); return; }
@@ -371,27 +408,28 @@ void DesktopController::start() {
         const auto settings = options();
         QSet<QString> queued;
         for (const auto &work : mPending) queued.insert(work.id);
-        for (const auto &entry : mRows.entries()) {
+        for (const auto &entry : mPage->rows.entries()) {
             const QString id = entry.id;
-            if ((!mSelected.isEmpty() && !mSelected.contains(id)) || queued.contains(id) || id == mCurrent) continue;
-            auto *item = mRows.entry(id); item->state = QStringLiteral("排队中"); item->error.clear(); item->result.reset();
-            mPending.enqueue({id, settings}); mRows.refresh(id);
+            if ((!mPage->selected.isEmpty() && !mPage->selected.contains(id)) || queued.contains(id) || id == mCurrent) continue;
+            auto *item = mPage->rows.entry(id); item->state = QStringLiteral("排队中"); item->error.clear(); item->result.reset();
+            mPending.enqueue({mPage, id, settings}); mPage->rows.refresh(id);
         }
         emit stateChanged(); scheduleNext();
     } catch (const std::exception &error) { setNotice(QString::fromUtf8(error.what())); }
 }
 void DesktopController::stop() {
-    while (!mPending.isEmpty()) {
-        const auto id = mPending.dequeue().id;
-        if (auto *item = mRows.entry(id)) item->state = QStringLiteral("已停止");
-        mRows.refresh(id);
+    for (int i = mPending.size() - 1; i >= 0; --i) {
+        if (!mClosing && mPending.at(i).page != mPage) continue;
+        auto work = mPending.takeAt(i);
+        if (auto *item = work.page->rows.entry(work.id)) item->state = QStringLiteral("已停止");
+        work.page->rows.refresh(work.id);
     }
-    if (mTask && mTask->busy()) { setNotice(QStringLiteral("正在停止，将保留已完成的图片")); mTask->cancel(); }
+    if ((mClosing || mRunning == mPage) && mTask && mTask->busy()) { setNotice(QStringLiteral("正在停止，将保留已完成的图片")); mTask->cancel(); }
     else setNotice({});
 }
 void DesktopController::clear() {
     if (busy()) { setNotice(QStringLiteral("请先停止或等待当前任务完成")); return; }
-    mRows.clear(); mSelected.clear(); emit selectionChanged(); setNotice({});
+    mPage->rows.clear(); mPage->selected.clear(); emit selectionChanged(); setNotice({});
 }
 void DesktopController::scheduleNext() {
     if (mScheduled || mDisposed) return;
@@ -403,28 +441,37 @@ void DesktopController::processNext() {
     if (mClosing) { finishClose(); return; }
     if (mPending.isEmpty()) return;
     const auto work = mPending.dequeue();
-    if (!mRows.entry(work.id)) { scheduleNext(); return; }
+    auto *item = work.page->rows.entry(work.id);
+    if (!item) { scheduleNext(); return; }
+    mRunning = work.page;
     mCurrent = work.id;
-    mRows.entry(work.id)->state = QStringLiteral("处理中");
-    mRows.refresh(work.id); emit stateChanged();
+    item->state = QStringLiteral("处理中");
+    const auto path = item->path;
+    mRunning->rows.refresh(work.id); emit stateChanged();
     if (!mTask) { complete(std::nullopt, QStringLiteral("图片处理进程不可用")); return; }
-    try { mTask->start(mRows.entry(work.id)->path, work.options); }
+    try { mTask->start(path, work.options); }
     catch (const std::exception &error) { complete(std::nullopt, QString::fromUtf8(error.what())); }
 }
 void DesktopController::complete(const std::optional<compress::Result> &value, const QString &error) {
     if (mDisposed || mCurrent.isEmpty()) return;
+    auto *page = mRunning;
+    mRunning = nullptr;
     const auto id = mCurrent; mCurrent.clear();
-    if (auto *item = mRows.entry(id)) {
+    if (auto *item = page->rows.entry(id)) {
         item->result = value; item->error = error;
         item->state = value ? QStringLiteral("已完成") : error == QStringLiteral("已停止") ? QStringLiteral("已停止") : QStringLiteral("失败");
-        mRows.refresh(id);
+        page->rows.refresh(id);
     }
-    showDetail(); emit stateChanged();
+    if (!page->selected.isEmpty() && page->selected.first() == id) {
+        const auto *item = page->rows.entry(id);
+        if (item) page->notice = item->error.isEmpty() ? detail(*item) : item->path;
+    }
+    emit stateChanged();
     if (mClosing) finishClose(); else scheduleNext();
 }
 void DesktopController::close() { if (mDisposed) return; mClosing = true; stop(); finishClose(); }
 void DesktopController::finishClose() {
-    if (!mClosing || busy() || mDisposed) return;
+    if (!canClose() || mDisposed) return;
     emit stateChanged();
     if (mWindow && mWindow->isVisible()) mWindow->close();
     else if (!mClosedEmitted) { mClosedEmitted = true; emit closed(); }
@@ -510,4 +557,4 @@ QStringList DesktopController::choosePaths(bool folder, const QString &title, co
 }
 void DesktopController::pickFiles() { const auto paths = choosePaths(false, QStringLiteral("添加图片")); if (!paths.isEmpty()) addPaths(paths); }
 void DesktopController::pickFolder() { const auto paths = choosePaths(true, QStringLiteral("添加图片文件夹")); if (!paths.isEmpty()) addPaths(paths); }
-void DesktopController::pickOutput() { const auto paths = choosePaths(true, QStringLiteral("选择输出文件夹"), mOutput); if (!paths.isEmpty()) setOutputDir(paths.first()); }
+void DesktopController::pickOutput() { const auto paths = choosePaths(true, QStringLiteral("选择输出文件夹"), mPage->output); if (!paths.isEmpty()) setOutputDir(paths.first()); }

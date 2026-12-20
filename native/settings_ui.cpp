@@ -215,11 +215,11 @@ void SettingsController::moveMenuItemTo(const QString &id, int target) {
         if (entry.toObject().value("id").toString() == id) { placeMenuItem(id, entry.toObject().value("placement").toString(), target); return; }
 }
 void SettingsController::placeMenuItem(const QString &id, const QString &placement, int position) {
-    if (placement != "top" && placement != "submenu") return;
     for (int i = 0; i < mMenuDraft.size(); ++i) {
         if (mMenuDraft[i].toObject().value("id").toString() != id) continue;
         auto updated = mMenuDraft;
         auto item = updated.at(i).toObject();
+        if (placement != "top" && placement != item.value("group").toString()) return;
         updated.removeAt(i);
         QList<int> positions;
         for (int j = 0; j < updated.size(); ++j)

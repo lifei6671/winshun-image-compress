@@ -44,7 +44,8 @@ private:
 
 class DesktopController final : public QObject {
     Q_OBJECT
-    Q_PROPERTY(QObject* imageModel READ imageModel CONSTANT)
+    Q_PROPERTY(QObject* imageModel READ imageModel NOTIFY tabChanged)
+    Q_PROPERTY(bool converting READ converting WRITE setConverting NOTIFY tabChanged)
     Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY settingsChanged)
     Q_PROPERTY(QString outputFormat READ outputFormat WRITE setOutputFormat NOTIFY settingsChanged)
     Q_PROPERTY(int quality READ quality WRITE setQuality NOTIFY settingsChanged)
@@ -54,6 +55,7 @@ class DesktopController final : public QObject {
     Q_PROPERTY(QJsonObject appearance READ appearance NOTIFY appearanceChanged)
     Q_PROPERTY(QString notice READ notice NOTIFY stateChanged)
     Q_PROPERTY(int count READ count NOTIFY stateChanged)
+    Q_PROPERTY(bool hasSvgInput READ hasSvgInput NOTIFY stateChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)
     Q_PROPERTY(bool canClose READ canClose NOTIFY stateChanged)
     Q_PROPERTY(QStringList selectedIds READ selectedIds NOTIFY selectionChanged)
@@ -71,19 +73,22 @@ public:
     QQmlApplicationEngine *qml() const { return mQml.get(); }
     QQuickWindow *window() const;
     bool isClosing() const { return mClosing; }
-    QObject *imageModel() { return &mRows; }
-    QString mode() const { return mMode; }
+    QObject *imageModel() { return &mPage->rows; }
+    bool converting() const { return mPage == &mConversion; }
+    void setConverting(bool);
+    QString mode() const { return mPage->mode; }
     QString outputFormat() const;
-    int quality() const { return mQuality; }
-    QString outputDir() const { return mOutput; }
-    bool autoDrop() const { return mAuto; }
+    int quality() const { return mPage->quality; }
+    QString outputDir() const { return mPage->output; }
+    bool autoDrop() const { return mPage->autoDrop; }
     bool dark() const { return mDark; }
     QJsonObject appearance() const { return mAppearance; }
-    QString notice() const { return mNotice; }
-    int count() const { return mRows.rowCount(); }
+    QString notice() const { return mPage->notice; }
+    int count() const { return mPage->rows.rowCount(); }
+    bool hasSvgInput() const;
     bool busy() const;
     bool canClose() const;
-    QStringList selectedIds() const { return mSelected; }
+    QStringList selectedIds() const { return mPage->selected; }
     QString summary() const;
     compress::Options options(const QString &requestedMode = QStringLiteral("current")) const;
     void setMode(const QString &);
@@ -105,6 +110,7 @@ public slots:
     void clear();
     void close();
 signals:
+    void tabChanged();
     void settingsChanged();
     void stateChanged();
     void appearanceChanged();
@@ -112,7 +118,15 @@ signals:
     void closed();
     void imagePreviewRequested(const QUrl &source, const QString &title);
 private:
-    struct Work { QString id; compress::Options options; };
+    struct Page {
+        ImageRows rows;
+        QString mode = QStringLiteral("smart"), output, notice;
+        QStringList selected;
+        int quality = 80;
+        bool autoDrop = true;
+    };
+    struct Work { Page *page; QString id; compress::Options options; };
+    compress::Options optionsFor(const QString &requestedMode, bool includeSvg) const;
     void setNotice(const QString &);
     void showDetail();
     void scheduleNext();
@@ -124,18 +138,18 @@ private:
     QStringList choosePaths(bool folder, const QString &title, const QString &initial = {});
     QPointer<compress::NativeTask> mTask;
     QString mStateDir, mResourceRoot;
-    ImageRows mRows;
+    Page mCompression, mConversion;
+    Page *mPage = &mCompression;
+    Page *mRunning = nullptr;
     std::unique_ptr<QQmlApplicationEngine> mQml;
     QPointer<QQuickWindow> mWindow;
     QPointer<QQuickWindow> mPreviewWindow;
     PreviewImageProvider *mPreviewProvider = nullptr; // Owned by mQml.
     QQueue<Work> mPending;
-    QString mCurrent, mMode = QStringLiteral("smart"), mFormat = QStringLiteral("auto"), mOutput, mNotice;
+    QString mCurrent, mFormat = QStringLiteral("png");
     QString mDefaultFontFamily;
     QJsonObject mAppearance;
-    QStringList mSelected;
-    int mQuality = 80;
     int mSvgScale = 1, mSvgWidth = 0, mSvgHeight = 0;
-    bool mAuto = true, mDark = true, mClosing = false, mDisposed = false;
+    bool mDark = true, mClosing = false, mDisposed = false;
     bool mScheduled = false, mClosedEmitted = false;
 };

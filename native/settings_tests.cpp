@@ -117,6 +117,10 @@ static void requireControlSurfaces(QQuickWindow *window) {
     for (const auto *name : {"addImages", "clearImages", "startProcessing", "compressionMode", "outputFormat", "outputQuality", "outputFolder"}) {
         const auto *control = window->findChild<QQuickItem *>(name);
         require(control, "main control exists for rendered contrast check");
+        if (!control->isVisible()) {
+            require(control->objectName() == "compressionMode" || control->objectName() == "outputFormat", "only inactive page controls are hidden");
+            continue;
+        }
         int difference = 0;
         // A disabled official field can share the page fill; its edge must still read.
         // Sample only the empty upper rim, so text cannot make an absent surface pass.
@@ -228,7 +232,7 @@ static int windowTest(int argc, char **argv) {
             const auto rowHeight = menuDrag->property("rowHeight").toReal();
             const auto submenuY = menuDrag->property("submenuY").toReal();
             const auto originalMenu = settings.menuItems();
-            require(QMetaObject::invokeMethod(menuDrag, "beginDrag", Q_ARG(QVariant, 3), Q_ARG(QVariant, submenuY + 3 * rowHeight + 10)), "begin drag from last row");
+            require(QMetaObject::invokeMethod(menuDrag, "beginDrag", Q_ARG(QVariant, 2), Q_ARG(QVariant, submenuY + 2 * rowHeight + 10)), "begin drag from last row");
             require(QMetaObject::invokeMethod(menuDrag, "updateDrag", Q_ARG(QVariant, submenuY + 10), Q_ARG(QVariant, 2)), "move drag to first row");
             require(menuDrag->property("dragging").toBool() && settings.menuItems() == originalMenu, "drag preview keeps underlying delegates and draft stable until release");
             require(QMetaObject::invokeMethod(menuDrag, "finishDrag", Q_ARG(QVariant, 10), Q_ARG(QVariant, submenuY + 10)), "drop at first row");
@@ -236,9 +240,9 @@ static int windowTest(int argc, char **argv) {
             const auto draggedMenu = settings.menuItems();
             for (int cancellation = 0; cancellation < 3; ++cancellation) {
                 QMetaObject::invokeMethod(menuDrag, "beginDrag", Q_ARG(QVariant, 0), Q_ARG(QVariant, submenuY + 10));
-                QMetaObject::invokeMethod(menuDrag, "updateDrag", Q_ARG(QVariant, submenuY + 3 * rowHeight + 10), Q_ARG(QVariant, 2));
+                QMetaObject::invokeMethod(menuDrag, "updateDrag", Q_ARG(QVariant, submenuY + 2 * rowHeight + 10), Q_ARG(QVariant, 2));
                 if (cancellation == 0) QMetaObject::invokeMethod(window, "cancelMenuDrag");
-                else if (cancellation == 1) QMetaObject::invokeMethod(menuDrag, "finishDrag", Q_ARG(QVariant, -10), Q_ARG(QVariant, submenuY + 3 * rowHeight));
+                else if (cancellation == 1) QMetaObject::invokeMethod(menuDrag, "finishDrag", Q_ARG(QVariant, -10), Q_ARG(QVariant, submenuY + 2 * rowHeight));
                 else {
                     QMetaObject::invokeMethod(menuDrag, "cancelDrag");
                     QMetaObject::invokeMethod(menuDrag, "beginDrag", Q_ARG(QVariant, 0), Q_ARG(QVariant, submenuY + 10));
@@ -256,6 +260,12 @@ static int windowTest(int argc, char **argv) {
                 require(settings.menuItems()[target].toMap().value("id") == "03-open", "repeated keyboard movement reaches next target");
                 require(window->activeFocusItem() && window->activeFocusItem()->objectName() == "menuDrag-03-open", "model rebuilding restores the moved handle's focus");
             }
+            settings.resetMenuItems();
+            const auto convertY = menuDrag->property("convertY").toReal();
+            QMetaObject::invokeMethod(menuDrag, "beginDrag", Q_ARG(QVariant, 4), Q_ARG(QVariant, convertY + rowHeight + 10));
+            QMetaObject::invokeMethod(menuDrag, "updateDrag", Q_ARG(QVariant, convertY + 10), Q_ARG(QVariant, 2));
+            QMetaObject::invokeMethod(menuDrag, "finishDrag", Q_ARG(QVariant, 10), Q_ARG(QVariant, convertY + 10));
+            require(settings.menuItems()[3].toMap().value("id") == "04-convert", "reorder within conversion submenu");
             settings.resetMenuItems();
             const auto topY = menuDrag->property("topY").toReal();
             QMetaObject::invokeMethod(menuDrag, "beginDrag", Q_ARG(QVariant, 0), Q_ARG(QVariant, submenuY + 10));
@@ -403,19 +413,28 @@ static int windowTest(int argc, char **argv) {
                     {"controlBorder", "#33463019"}, {"inputFocused", "#eee9e2"}, {"style", "tactile"}}}};
             for (const auto &appearance : {dark, lightTactile, QJsonObject{{"theme", "dark"}}, QJsonObject{{"theme", "light"}}}) {
                 desktop.applyAppearance(appearance);
+                desktop.setConverting(false);
                 desktop.setMode("smart");
                 mainWindow->resize(680, 588);
                 QEventLoop renderFrame;
                 QTimer::singleShot(40, &renderFrame, &QEventLoop::quit);
                 renderFrame.exec();
                 requireControlSurfaces(mainWindow);
-                desktop.setMode("jpeg");
+                desktop.setConverting(true);
+                desktop.setOutputFormat("jpg");
+                desktop.setMode("smart");
+                require(desktop.options().mode == "lossy" && desktop.options().quality == 90, "high quality JPEG preset");
+                desktop.setMode("lossy");
                 QEventLoop disabledFormatFrame;
                 QTimer::singleShot(40, &disabledFormatFrame, &QEventLoop::quit);
                 disabledFormatFrame.exec();
                 requireControlSurfaces(mainWindow);
                 auto *qualityControl = mainWindow->findChild<QQuickItem *>("outputQuality");
                 require(qualityControl && qualityControl->isEnabled(), "JPEG quality remains editable");
+                auto *presetChoice = mainWindow->findChild<QQuickItem *>("conversionQuality");
+                desktop.setOutputFormat("webp");
+                require(presetChoice && presetChoice->property("currentText") == QStringLiteral("自定义"),
+                        "format change retains the selected quality preset");
                 desktop.setQuality(91);
                 app.processEvents();
                 require(qualityControl->property("value").toInt() == 91, "styled quality input retains backend value binding");
@@ -423,10 +442,46 @@ static int windowTest(int argc, char **argv) {
             desktop.applyAppearance(dark);
             settings.applyAppearance(dark);
             desktop.setMode("smart");
+            desktop.setConverting(false);
+            auto *tabs = mainWindow->findChild<QQuickItem *>("operationTabs");
+            auto *modes = mainWindow->findChild<QQuickItem *>("compressionMode");
+            auto *formatChoice = mainWindow->findChild<QQuickItem *>("outputFormat");
+            auto *action = mainWindow->findChild<QQuickItem *>("startProcessing");
+            require(tabs && modes && formatChoice && action && modes->isVisible() && !formatChoice->isVisible()
+                    && action->property("text") == QStringLiteral("开始压缩"), "compression hides format controls");
+            desktop.setMode("lossy");
+            desktop.setQuality(73);
+            desktop.setAutoDrop(false);
+            desktop.setOutputDir(temp.path());
+            require(QMetaObject::invokeMethod(tabs, "setCurrentIndex", Q_ARG(int, 1)), "switch operation tab");
+            app.processEvents();
+            require(desktop.converting() && !modes->isVisible() && formatChoice->isVisible()
+                    && desktop.quality() == 91 && desktop.outputDir().isEmpty() && desktop.autoDrop()
+                    && action->property("text") == QStringLiteral("开始转换"), "conversion settings are independent");
             auto *svgSize = mainWindow->findChild<QQuickItem *>("svgSize");
             auto *preset = mainWindow->findChild<QQuickItem *>("svgPreset");
             auto *svgWidth = mainWindow->findChild<QQuickItem *>("svgWidth");
-            require(svgSize && preset && svgWidth && !svgSize->isVisible(), "Original format hides SVG size");
+            require(svgSize && preset && svgWidth && !svgSize->isVisible(), "Empty conversion hides SVG size");
+            auto *formats = mainWindow->findChild<QQuickItem *>("outputFormat");
+            for (const auto &format : QStringList{"gif", "webp"}) {
+                desktop.setOutputFormat(format);
+                require(formats && formats->property("currentText").toString().toLower() == format &&
+                        desktop.options().format == format, "Animation format in dropdown and queued options");
+                require(!svgSize->isVisible(), "Empty list hides SVG size for converted formats");
+            }
+            QFile webp(temp.filePath("animation.webp"));
+            require(webp.open(QIODevice::WriteOnly) && webp.write(QByteArray::fromBase64(
+                "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA")) > 0, "Write WebP fixture");
+            webp.close();
+            desktop.setOutputFormat("gif");
+            require(desktop.addPaths({webp.fileName()}).size() == 1 && !svgSize->isVisible(),
+                    "WebP to GIF hides SVG size");
+            QFile drawing(temp.filePath("drawing.SVG"));
+            require(drawing.open(QIODevice::WriteOnly) &&
+                    drawing.write("<svg viewBox='0 0 50 25'><circle r='10'/></svg>") > 0, "Write SVG preview");
+            drawing.close();
+            require(desktop.addPaths({drawing.fileName()}).size() == 1 && svgSize->isVisible(),
+                    "Adding uppercase SVG to a mixed batch reveals SVG size");
             desktop.setOutputFormat("png");
             preset->setProperty("currentIndex", 3);
             QMetaObject::invokeMethod(preset, "activated", Q_ARG(int, 3));
@@ -439,8 +494,35 @@ static int windowTest(int argc, char **argv) {
             if (argc > 3)
                 require(mainWindow->grabWindow().save(QString::fromLocal8Bit(argv[3]) + "/svg-size.png"),
                         "SVG custom controls screenshot");
-            desktop.setOutputFormat("auto");
-            require(!svgSize->isVisible() && desktop.options().svgWidth == 0, "Reset to original SVG");
+            desktop.setConverting(false);
+            require(!svgSize->isVisible() && desktop.options().svgWidth == 0 && desktop.options().format == "auto"
+                    && desktop.options().quality == 73 && !desktop.autoDrop() && desktop.outputDir() == temp.path()
+                    && desktop.count() == 0 && tabs->property("currentIndex").toInt() == 0, "restore independent compression settings");
+            require(desktop.addPaths({drawing.fileName()}, false, "compress").size() == 1 &&
+                    !svgSize->isVisible(), "Explorer compression imports SVG without raster settings");
+            require(desktop.addPaths({webp.fileName()}, false, "convert").size() == 1 && desktop.converting()
+                    && desktop.count() == 3 && desktop.options().format == "png" && tabs->property("currentIndex") == 1,
+                    "Explorer conversion restores previous selection and files");
+            require(svgSize->isVisible() && desktop.options().svgWidth == 1024, "Restore size for mixed batch");
+            desktop.clear();
+            require(!svgSize->isVisible() && desktop.options().svgWidth == 0, "Clear hides and excludes SVG size");
+            desktop.setConverting(false);
+            require(desktop.count() == 1, "clearing conversion leaves compression untouched");
+            desktop.clear();
+            desktop.addPaths({webp.fileName()}, true, "jpeg");
+            require(desktop.converting() && desktop.busy() && desktop.options().format == "jpg" &&
+                    desktop.options().quality == 90 && desktop.options().mode == "lossy", "JPEG shortcut matches conversion controls");
+            desktop.addPaths({webp.fileName()}, true, "smart");
+            require(!desktop.converting() && desktop.busy(), "smart shortcut queues in compression");
+            desktop.stop();
+            require(!desktop.busy(), "stop current page");
+            desktop.clear();
+            desktop.setConverting(true);
+            require(desktop.busy(), "other page queue survives stop and clear");
+            desktop.stop();
+            desktop.clear();
+            desktop.setConverting(false);
+            desktop.setMode("smart");
             mainWindow->resize(800, 688);
             auto *combo = mainWindow->findChild<QQuickItem *>("compressionMode");
             auto *popup = combo->property("popup").value<QObject *>();
@@ -483,18 +565,13 @@ static int windowTest(int argc, char **argv) {
             desktop.openImage(ids.first());
             require(waitForPreview(app, viewer) && picture->property("sourceSize").toSize() == sourceImage.size(), "unconverted row previews original");
             viewer->close();
-            QFile drawing(temp.filePath("drawing.SVG"));
-            require(drawing.open(QIODevice::WriteOnly) &&
-                    drawing.write("<svg viewBox='0 0 50 25'><circle r='10'/></svg>") > 0, "Write SVG preview");
-            drawing.close();
             const auto svgIds = desktop.addPaths({drawing.fileName()});
-            require(svgIds.size() == 1, "Import uppercase SVG");
+            require(svgIds.size() == 1 && !svgSize->isVisible(), "Original format hides newly imported SVG size");
             desktop.openImage(svgIds.first());
             require(waitForPreview(app, viewer) && picture->property("sourceSize").toSize() == QSize(50,25),
                     "SVG preview in built-in viewer");
             viewer->close();
             desktop.setMode("lossless");
-            desktop.setOutputFormat("jpg");
             preset->setProperty("currentIndex", 0);
             QMetaObject::invokeMethod(preset, "activated", Q_ARG(int, 0));
             auto *drawingRow = rows->entry(svgIds.first());
@@ -605,20 +682,20 @@ int main(int argc, char **argv) {
         require(settings.activeKeys().isEmpty(), "clear releases key");
         SettingsController cleared(state, temp.path());
         require(cleared.shortcut().isEmpty(), "clear persists");
-        require(settings.menuItems().size() == 4 && settings.enabledMenuCount() == 4 && !settings.menuDirty(), "default menu preview");
+        require(settings.menuItems().size() == 5 && settings.enabledMenuCount() == 5 && !settings.menuDirty(), "default menu preview");
         settings.setMenuItemEnabled("03-open", false);
         settings.moveMenuItemTo("03-open", 0);
-        require(settings.menuItems().first().toMap().value("id") == "03-open" && settings.enabledMenuCount() == 3, "direct drop preserves excluded item state");
+        require(settings.menuItems().first().toMap().value("id") == "03-open" && settings.enabledMenuCount() == 4, "direct drop preserves excluded item state");
         const auto movedMenu = settings.menuItems();
         settings.moveMenuItemTo("03-open", -1);
         settings.moveMenuItemTo("03-open", 4);
         settings.moveMenuItemTo("unknown", 1);
         require(settings.menuItems() == movedMenu, "invalid drop targets do not reorder items");
-        settings.moveMenuItemTo("03-open", 3);
+        settings.moveMenuItemTo("03-open", 2);
         settings.resetMenuItems();
         const auto normalized = ShellMenu::items(QJsonArray{QJsonObject{{"id", "unknown"}},
             QJsonObject{{"id", "03-open"}, {"enabled", false}, {"title", "untrusted label"}}, QJsonObject{{"id", "03-open"}}});
-        require(normalized.size() == 4 && normalized.first().toObject().value("id") == "03-open"
+        require(normalized.size() == 5 && normalized.first().toObject().value("id") == "03-open"
                 && !normalized.first().toObject().value("enabled").toBool()
                 && normalized.first().toObject().value("title") != "untrusted label", "normalize duplicate and unknown IDs using fixed catalog");
         settings.setMenuItemEnabled("01-lossless", false);
@@ -626,9 +703,9 @@ int main(int argc, char **argv) {
         settings.moveMenuItem("03-open", -1);
         settings.moveMenuItem("03-open", -1);
         settings.moveMenuItem("03-open", -1);
-        require(settings.menuDirty() && settings.enabledMenuCount() == 3 && settings.menuItems().first().toMap().value("id") == "03-open", "selection and bounded order editing");
+        require(settings.menuDirty() && settings.enabledMenuCount() == 4 && settings.menuItems().first().toMap().value("id") == "03-open", "selection and bounded order editing");
         SettingsController beforeApply(state, temp.path());
-        require(beforeApply.enabledMenuCount() == 4, "draft changes do not persist before apply");
+        require(beforeApply.enabledMenuCount() == 5, "draft changes do not persist before apply");
         settings.installMenu();
         require(!settings.menuDirty() && settings.menuState() == "ready", "apply installs configured menu");
         SettingsController savedMenu(state, temp.path());
@@ -644,9 +721,9 @@ int main(int argc, char **argv) {
         require(settings.menuState() == "absent" && !settings.menuDirty(), "all unchecked removes parent and persists");
         settings.resetMenuItems();
         settings.installMenu();
-        require(settings.enabledMenuCount() == 4 && settings.menuState() == "ready", "restore defaults brings all commands back");
+        require(settings.enabledMenuCount() == 5 && settings.menuState() == "ready", "restore defaults brings all commands back");
         settings.uninstallMenu();
-        require(settings.menuState() == "absent" && settings.enabledMenuCount() == 4, "remove menu retains choices for reinstall");
+        require(settings.menuState() == "absent" && settings.enabledMenuCount() == 5, "remove menu retains choices for reinstall");
         settings.placeMenuItem("03-open", "top", 0);
         settings.installMenu();
         require(settings.menuState() == "ready" && settings.menuItems().first().toMap().value("placement") == "top", "apply mixed menu levels");
@@ -656,7 +733,9 @@ int main(int argc, char **argv) {
         settings.placeMenuItem("03-open", "invalid", 0);
         settings.placeMenuItem("03-open", "submenu", 9);
         require(settings.menuItems() == mixedItems, "invalid hierarchy target preserves draft");
-        settings.placeMenuItem("03-open", "submenu", 3);
+        settings.placeMenuItem("03-open", "convert", 0);
+        require(settings.menuItems() == mixedItems, "compression cannot be moved into conversion submenu");
+        settings.placeMenuItem("03-open", "submenu", 2);
         settings.installMenu();
         require(settings.menuState() == "ready" && settings.menuItems() == ShellMenu::items().toVariantList(), "merge back restores default layout");
         settings.uninstallMenu();

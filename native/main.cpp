@@ -376,7 +376,7 @@ static int gui(QGuiApplication &app, const QStringList &args) {
         CloseHandle(lock);
         throw std::runtime_error(error.toUtf8().constData());
     }
-    ShellMenu::extendInstalledMenuToSvg(app.applicationDirPath(), app.applicationFilePath());
+    ShellMenu::upgradeInstalledMenu(app.applicationDirPath(), app.applicationFilePath());
     auto receive = [&] {
         if (controller.isClosing())
             return;
@@ -441,11 +441,11 @@ static int selfTest(QGuiApplication &app, const QString &directory) {
     auto *backend = controller.qml()->rootContext()->contextProperty("backend").value<QObject *>();
     if (!backend)
         throw std::runtime_error("QML backend is missing");
-    for (const auto &mode : QStringList{"smart", "high", "lossless", "lossy", "jpeg", "lossy"}) {
+    for (const auto &mode : QStringList{"smart", "high", "lossless", "lossy", "smart", "lossy"}) {
         backend->setProperty("mode", mode);
         app.processEvents();
         auto *editor = spin->property("contentItem").value<QObject *>();
-        const bool numeric = mode == "lossy" || mode == "jpeg";
+        const bool numeric = mode == "lossy";
         if (!editor || editor->property("visible").toBool() != numeric)
             throw std::runtime_error("Quality mode display did not switch");
     }
@@ -593,7 +593,7 @@ extern "C" __declspec(dllexport) int __cdecl imageCompressMain(int argc, wchar_t
         QGuiApplication app(argc, argv.data());
         QGuiApplication::setQuitOnLastWindowClosed(false);
         configureEdition(app, args.contains("--portable"));
-        ShellMenu::extendInstalledMenuToSvg(app.applicationDirPath(), app.applicationFilePath());
+        ShellMenu::upgradeInstalledMenu(app.applicationDirPath(), app.applicationFilePath());
         Protocol protocol(&app);
         return app.exec();
     } catch (const std::exception &e) {

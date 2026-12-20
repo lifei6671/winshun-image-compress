@@ -83,6 +83,28 @@ ApplicationWindow {
         function onImagePreviewRequested(source, title) { pictureViewer.showImage(source, title) }
     }
 
+    readonly property string operation: backend.converting ? "转换" : "压缩"
+    component OperationTab: TabButton {
+        id: tab
+        implicitHeight: win.controlHeight - 2 * tabs.padding
+        hoverEnabled: true
+        contentItem: Text {
+            text: tab.text
+            font.pixelSize: win.bodySize
+            font.weight: tab.checked ? Font.DemiBold : Font.Normal
+            color: tab.checked || tab.hovered ? win.ink : win.muted
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            radius: win.controlRadius
+            color: tab.checked ? (win.darkMode ? "#484848" : "#ffffff")
+                               : tab.hovered ? win.hover : "transparent"
+            border.width: tab.checked || tab.visualFocus ? 0.5 : 0
+            border.color: tab.visualFocus ? win.accent : win.darkMode ? "#606060" : "#d9d9d9"
+        }
+    }
+
     component ActionButton: AppButton { theme: win }
 
     component FieldCombo: AppComboBox { theme: win }
@@ -108,25 +130,43 @@ ApplicationWindow {
         anchors.fill: parent
         anchors.margins: 20
         anchors.topMargin: windowChrome.titleBarHeight + 20
-        spacing: 16
+        spacing: win.height < 640 ? 10 : 14
+        Label { text: "图片工具"; font.pixelSize: win.displaySize; font.weight: Font.Bold; color: win.ink }
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            Label { text: "图片压缩"; font.pixelSize: win.displaySize; font.weight: Font.Bold; color: win.ink }
+            TabBar {
+                id: tabs
+                objectName: "operationTabs"
+                Layout.preferredWidth: 12 * win.bodySize + 8
+                Layout.preferredHeight: win.controlHeight
+                padding: 3
+                spacing: 2
+                currentIndex: backend.converting ? 1 : 0
+                onCurrentIndexChanged: if (currentIndex >= 0) backend.converting = currentIndex === 1
+                background: Rectangle {
+                    radius: win.rounded ? win.controlRadius + tabs.padding : 0
+                    color: win.darkMode ? "#191919" : "#e8e8e8"
+                    border.width: 0.5
+                    border.color: win.darkMode ? "#313131" : "#d9d9d9"
+                }
+                OperationTab { objectName: "compressTab"; text: "图片压缩" }
+                OperationTab { objectName: "convertTab"; text: "格式转换" }
+            }
             Item { Layout.fillWidth: true }
             ActionButton { objectName: "addImages"; text: "添加图片"; onClicked: backend.pickFiles() }
             ActionButton { objectName: "addFolder"; text: "添加文件夹"; onClicked: backend.pickFolder() }
         }
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: svgSize.visible ? 48 : 76
+            implicitHeight: svgSize.visible || win.height < 640 ? 44 : 68
             radius: 6
             color: imageDrop.containsDrag ? win.hover : win.surface
             border.width: imageDrop.containsDrag ? 0.5 : 0
             border.color: win.accent
             Label {
                 anchors.centerIn: parent
-                text: imageDrop.containsDrag ? "松开即可添加" : backend.autoDrop ? "拖入图片，自动压缩" : "拖入图片以添加"
+                text: imageDrop.containsDrag ? "松开即可添加" : backend.autoDrop ? "拖入图片，自动" + win.operation : "拖入图片以添加"
                 font.pixelSize: win.bodySize
                 color: imageDrop.containsDrag ? win.accent : win.muted
             }
@@ -135,36 +175,53 @@ ApplicationWindow {
             Layout.fillWidth: true
             spacing: 12
             ColumnLayout {
-                Layout.preferredWidth: 160
+                visible: !backend.converting
+                Layout.fillWidth: true
                 spacing: 6
                 Label { text: "压缩方式"; color: win.muted; font.pixelSize: win.captionSize }
                 FieldCombo {
                     objectName: "compressionMode"
                     Layout.fillWidth: true
-                    property var codes: ["smart", "lossless", "jpeg", "high", "extreme", "lossy"]
-                    model: ["智能压缩", "严格无损", "高质量 JPEG", "高清压缩", "极限压缩", "自定义质量"]
+                    property var codes: ["smart", "lossless", "high", "extreme", "lossy"]
+                    model: ["智能压缩", "严格无损", "高清压缩", "极限压缩", "自定义质量"]
                     currentIndex: codes.indexOf(backend.mode)
                     onActivated: backend.mode = codes[currentIndex]
                     Accessible.name: "压缩方式"
                 }
             }
             ColumnLayout {
+                visible: backend.converting
                 Layout.fillWidth: true
                 spacing: 6
                 Label { text: "输出格式"; color: win.muted; font.pixelSize: win.captionSize }
                 FieldCombo {
                     objectName: "outputFormat"
                     Layout.fillWidth: true
-                    enabled: backend.mode !== "jpeg"
-                    property var codes: ["auto", "png", "jpg", "webp", "avif", "heic", "tiff"]
-                    model: ["原格式", "PNG", "JPG", "WebP", "AVIF", "HEIC", "TIFF"]
+                    property var codes: ["png", "jpg", "webp", "gif", "avif", "heic", "tiff"]
+                    model: ["PNG", "JPG", "WebP", "GIF", "AVIF", "HEIC", "TIFF"]
                     currentIndex: codes.indexOf(backend.outputFormat)
                     onActivated: backend.outputFormat = codes[currentIndex]
                     Accessible.name: "输出格式"
                 }
             }
             ColumnLayout {
-                Layout.preferredWidth: 116
+                visible: backend.converting
+                Layout.fillWidth: true
+                spacing: 6
+                Label { text: "画质"; color: win.muted; font.pixelSize: win.captionSize }
+                FieldCombo {
+                    objectName: "conversionQuality"
+                    Layout.fillWidth: true
+                    property var codes: ["smart", "lossless", "high", "extreme", "lossy"]
+                    model: [backend.outputFormat === "jpg" ? "高质量 JPEG" : "自动", "严格无损", "高清", "较小体积", "自定义"]
+                    currentIndex: codes.indexOf(backend.mode)
+                    onActivated: backend.mode = codes[currentIndex]
+                    Accessible.name: "画质"
+                }
+            }
+            ColumnLayout {
+                visible: !backend.converting || backend.mode === "lossy"
+                Layout.preferredWidth: 150
                 spacing: 6
                 Label { text: "输出质量"; color: win.muted; font.pixelSize: win.captionSize }
                 SpinBox {
@@ -175,7 +232,7 @@ ApplicationWindow {
                     from: 1
                     to: 95
                     value: backend.quality
-                    enabled: backend.mode === "lossy" || backend.mode === "jpeg"
+                    enabled: backend.mode === "lossy"
                     opacity: enabled ? 1 : win.disabledOpacity
                     Binding {
                         target: qualitySpin.contentItem
@@ -235,7 +292,7 @@ ApplicationWindow {
         RowLayout {
             id: svgSize
             objectName: "svgSize"
-            visible: backend.outputFormat !== "auto"
+            visible: backend.hasSvgInput && backend.outputFormat !== "auto"
             Layout.fillWidth: true
             spacing: 10
             readonly property bool custom: svgPreset.currentIndex === 3
@@ -419,7 +476,7 @@ ApplicationWindow {
             spacing: 8
             CheckBox {
                 id: autoCompress
-                text: "拖入后自动压缩"
+                text: "拖入后自动" + win.operation
                 checked: backend.autoDrop
                 onToggled: backend.autoDrop = checked
                 font.pixelSize: win.captionSize
@@ -443,7 +500,7 @@ ApplicationWindow {
             ActionButton { objectName: "clearImages"; text: "清空"; enabled: backend.count > 0 && !backend.busy; onClicked: backend.clear() }
             ActionButton { text: "打开文件夹"; enabled: backend.count > 0; onClicked: backend.openFolder() }
             ActionButton { text: "停止"; visible: backend.busy; onClicked: backend.stop() }
-            ActionButton { objectName: "startProcessing"; text: backend.busy ? "处理中…" : "开始处理"; primary: true; enabled: backend.count > 0 && !backend.busy; onClicked: backend.start() }
+            ActionButton { objectName: "startProcessing"; text: backend.busy ? "处理中…" : "开始" + win.operation; primary: true; enabled: backend.count > 0 && !backend.busy; onClicked: backend.start() }
         }
     }
     DropArea {
