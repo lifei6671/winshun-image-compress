@@ -12,6 +12,7 @@ void inspectIso(Image &image);
 void inspectExif(Image &image);
 void protect(Image &image, const QString &reason);
 void dimensions(qint64 width, qint64 height, qint64 total = 0, qint64 sourceBytes = 0);
+void animationDimensions(qint64 width, qint64 height, int frames, qint64 sourceBytes, bool keepFrames);
 [[noreturn]] void fail(const QString &reason);
 QByteArray frameHash(const QImage &frame);
 

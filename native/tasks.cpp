@@ -122,7 +122,7 @@ NativeTask::NativeTask(QObject *parent) : QObject(parent) {
         job_ = h;
         const QJsonObject msg = {{"source", QFileInfo(source_).absoluteFilePath()},
                                  {"options", options_.json()},
-                                 {"remaining", policy(options_).seconds * 1000 - 150}};
+                                 {"remaining", timeout_.interval() - 150}};
         process_.write(QJsonDocument(msg).toJson(QJsonDocument::Compact));
         process_.closeWriteChannel();
     });
@@ -176,7 +176,12 @@ void NativeTask::start(const QString &source, const Options &options) {
     env.insert("OMP_NUM_THREADS", "2");
     env.insert("RAYON_NUM_THREADS", "2");
     process_.setProcessEnvironment(env);
-    timeout_.start(policy(options).seconds * 1000);
+    // Animation conversion may quantize and verify hundreds of full canvases.
+    // Use the suffix only to budget time; the worker still detects the actual format.
+    const auto suffix = QFileInfo(source).suffix().toLower();
+    const bool animationPair = (suffix == "webp" && options.format == "gif") ||
+                               (suffix == "gif" && options.format == "webp");
+    timeout_.start((animationPair ? 60 : policy(options).seconds) * 1000);
     process_.start(QCoreApplication::applicationFilePath(), {"--worker", stage_->path()});
 }
 void NativeTask::cancel() {

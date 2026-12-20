@@ -1,4 +1,5 @@
 #include "codec_io.h"
+#include "containers.h"
 #include <QBuffer>
 #include <QColorSpace>
 #include <QCoreApplication>
@@ -160,6 +161,106 @@ void cmyk() {
         expect(color.red() > 165 && color.green() < 100 && color.blue() < 100, "CMYK ICC red");
     }
 }
+void animations() {
+    // WebP with alternating opaque and partial frames, including disposal to background.
+    const auto raw = QByteArray::fromBase64(
+        "UklGRvQAAABXRUJQVlA4WAoAAAACAAAABwAABQAAQU5JTQYAAAAAAAAAAgBBTk1GNAAAAAAAAAAAAAcAAAUAACgAAANWUDhMGwAA"
+        "AC8HQAEADzD/8z//8x9aUAggAOLv3GhE9D8eHgBBTk1GKAAAAAEAAAEAAAEAAAEAADIAAABWUDhMDwAAAC8BQAAABxDR//4HIqL/"
+        "AQBBTk1GLgAAAAAAAAAAAAcAAAUAADwAAAFWUDhMFgAAAC8HQAEAD/A/wPmf//mPNPz5P6L/MQNBTk1GJgAAAAMAAAEAAAEAAAEA"
+        "AEYAAABWUDhMDgAAAC8BQAAABxAR/Q9ERP8D");
+    auto w = decode(raw, "gif");
+    expect(w.animation.size() == 4 && w.loop == 2 && w.animation[1].pixelColor(0, 0).alpha() == 0,
+           "WebP composited frame and loop count");
+    // Small updates on a 1320 x 840 canvas amount to 88,704,000 displayed pixels.
+    // Exercise both readers without keeping 80 full canvases in the test process.
+    auto large = raw.left(raw.indexOf("ANMF"));
+    large += raw.mid(large.size()).repeated(20);
+    qToLittleEndian<quint32>(quint32(large.size() - 8), large.data() + 4);
+    qToLittleEndian<quint16>(1319, large.data() + 24);
+    qToLittleEndian<quint16>(839, large.data() + 27);
+    const auto original = decode(large);
+    expect(original.frames == 80 && original.size == QSize(1320, 840) && original.animation.isEmpty() &&
+           original.frameHashes.size() == 80 && encode(original, "webp") == large, "Large WebP original");
+    container::animationDimensions(1320, 840, 80, large.size(), true);
+    rejects([] { container::animationDimensions(1920, 1080, 512, 1024, true); });
+    rejects([] { container::animationDimensions(1, 1, 513, 1024, false); });
+    rejects([] { container::dimensions(1320, 840, 79LL * 1320 * 840); });
+    for (int plays : {0, 1, 2}) {
+        w.loop = plays;
+        auto g = roundtrip(w, "gif", true);
+        expect(g.loop == (plays == 1 ? -1 : plays == 0 ? 0 : 1) &&
+               g.delays == QVector<int>{40, 50, 60, 70} && g.frameHashes == w.frameHashes,
+               "GIF delays and repeat count");
+        auto gce = g.raw.indexOf(QByteArray::fromHex("21f904"));
+        expect(gce >= 0 && (g.raw[gce + 3] & 1), "Opaque first GIF frame declares transparency for disposal");
+        auto again = roundtrip(decode(g.raw, "webp"), "webp", true);
+        expect(again.loop == plays && again.frameHashes == w.frameHashes, "Once, infinite and finite loops");
+        again.frameHashes.last().clear();
+        expect(!compatible(w, again, true), "Last frame must be checked");
+    }
+    auto timing = w;
+    timing.delays = {33, 33, 33, 33};
+    rejects([&] { prepare(timing, "gif", true); });
+    expect(roundtrip(timing, "gif", false).delays == QVector<int>{30, 40, 30, 30},
+           "GIF duration rounding avoids cumulative drift");
+    auto alpha = w;
+    alpha.animation.last().setPixelColor(0, 0, QColor(255, 10, 40, 127));
+    alpha.animation.last().setPixelColor(1, 0, QColor(255, 10, 40, 128));
+    rejects([&] { prepare(alpha, "gif", true); });
+    const auto g = decode(roundtrip(alpha, "gif", false).raw, "webp");
+    expect(g.animation.last().pixelColor(0, 0).alpha() == 0 &&
+           g.animation.last().pixelColor(1, 0).alpha() == 255, "Binary alpha on noninitial frame");
+    w.xmp = "metadata";
+    rejects([&] { prepare(w, "gif", false); });
+    auto many = sample();
+    many.format = "webp";
+    many.frames = 2;
+    many.animation = {many.pixels, many.pixels};
+    many.delays = {80, 120};
+    many.loop = 0;
+    many.frameHashes.resize(2);
+    rejects([&] { prepare(many, "gif", true); });
+    const auto indexed = roundtrip(many, "gif", false);
+    const auto duplicate = roundtrip(decode(indexed.raw, "webp"), "webp", true);
+    expect(duplicate.frames == 2 && duplicate.delays == many.delays &&
+           duplicate.frameHashes[0] == duplicate.frameHashes[1], "Identical frames retain separate delays");
+    // A full-color background must not change when a small foreground update moves.
+    many.animation[1].setPixelColor(9, 7, Qt::white);
+    many.animation[1].setPixelColor(23, 16, Qt::white);
+    auto delta = roundtrip(many, "gif", false);
+    const auto &bytes = delta.raw;
+    const auto gce = bytes.lastIndexOf(QByteArray::fromHex("21f904"));
+    expect((bytes[10] & 128) && gce > 0 && gce + 18 < bytes.size() && (bytes[gce + 3] & 1) &&
+           bytes[gce + 8] == ',' && !(bytes[gce + 17] & 128), "Global GIF palette and transparent update");
+    const auto *rect = bytes.constData() + gce + 9;
+    expect(qFromLittleEndian<quint16>(rect) == 9 && qFromLittleEndian<quint16>(rect + 2) == 7 &&
+           qFromLittleEndian<quint16>(rect + 4) == 15 && qFromLittleEndian<quint16>(rect + 6) == 10,
+           "Only the changed bounding box is written");
+    const auto decoded = decode(bytes, "webp");
+    int changes = 0;
+    for (int y = 0; y < many.size.height(); ++y)
+        for (int x = 0; x < many.size.width(); ++x)
+            changes += decoded.animation[0].pixel(x, y) != decoded.animation[1].pixel(x, y);
+    expect(changes == 2, "Dithering must not change static pixels inside or outside the update");
+    many.animation[1].setPixelColor(9, 7, Qt::transparent);
+    auto erased = decode(roundtrip(many, "gif", false).raw, "webp");
+    expect(erased.animation[0].pixelColor(9, 7).alpha() == 255 &&
+           erased.animation[1].pixelColor(9, 7).alpha() == 0, "Clear a previously opaque GIF pixel");
+
+    // Two disjoint 256-color palettes must remain representable in strict mode.
+    auto local = many;
+    local.size = QSize(256, 1);
+    for (int i = 0; i < 2; ++i) {
+        QImage frame(local.size, QImage::Format_RGBA8888);
+        for (int x = 0; x < 256; ++x)
+            frame.setPixelColor(x, 0, QColor(x, i * 255, 0));
+        local.animation[i] = frame;
+        local.frameHashes[i] = container::frameHash(frame);
+    }
+    local.pixels = local.animation.first();
+    expect(roundtrip(local, "gif", true).frameHashes == local.frameHashes,
+           "Strict GIF keeps disjoint local palettes");
+}
 void complex() {
     const auto still = encode(sample(), "gif", {});
     auto aspect = still;
@@ -200,6 +301,13 @@ void complex() {
         "QQABwAAACwAAAAABAADAAAICAABCBxIUGBAACH5BAENAAEALAAAAAAEAAMAgf8AAAAAAAAAAAAAAAgIAAEIHEhQYEAAOw==");
     auto g = decode(gif);
     expect(g.frames == 2 && g.delays == QVector<int>{70, 130} && g.loop == 2, "GIF duration/loop");
+    auto largeGif = gif.left(gif.indexOf(QByteArray::fromHex("21f904")));
+    largeGif += gif.mid(largeGif.size()).chopped(1).repeated(40) + ';';
+    qToLittleEndian<quint16>(1320, largeGif.data() + 6);
+    qToLittleEndian<quint16>(840, largeGif.data() + 8);
+    const auto decoded = decode(largeGif);
+    expect(decoded.frames == 80 && decoded.frameHashes.size() == 80 &&
+           decoded.size == QSize(1320, 840), "Large GIF verification");
     rejects([&] { encode(g, "jpg", {}); });
     const auto apng =
         QByteArray::fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAACGFjVEwAAAACAAAAAh2D8lwAAAAaZ"
@@ -290,6 +398,7 @@ int main(int argc, char **argv) {
     test("metadata, orientation and gamma", metadata);
     test("CMYK conversion and invalid ICC protection", cmyk);
     test("animation and pages", complex);
+    test("GIF and WebP animation conversion", animations);
     test("10 and 12 bit HEIC", nativeDepth);
     return errors ? 1 : 0;
 }

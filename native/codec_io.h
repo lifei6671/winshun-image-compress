@@ -5,6 +5,7 @@
 #include <QMap>
 #include <QString>
 #include <QVector>
+#include <functional>
 
 namespace codec {
 
@@ -29,6 +30,9 @@ struct Image {
     QMap<QByteArray, QByteArray> displayChunks;
     QVector<QByteArray> frameHashes;
     QVector<int> delays;
+    // Full canvases are only retained for GIF/WebP conversion.
+    QVector<QImage> animation;
+    bool preserveAnimation = false;
 };
 
 struct Plan {
@@ -46,9 +50,11 @@ struct Plan {
 
 QString canonical(QString value);
 Image prepare(const Image &source, const QString &target, bool strict);
-Image decode(const QByteArray &raw);
+Image decode(const QByteArray &raw, const QString &animationTarget = {});
 QByteArray encode(const Image &source, const QString &target, const Plan &plan = {});
-bool compatible(const Image &source, const Image &candidate, bool strict, QString *reason = nullptr);
+using FrameCheck = std::function<bool(const QImage &, const QImage &)>;
+bool compatible(const Image &source, const Image &candidate, bool strict, QString *reason = nullptr,
+                const FrameCheck &checkFrame = {});
 QImage displayed(const Image &source);
 QImage jpegPixels(const Image &source);
 QByteArray jpegMetadata(const Image &source, const QByteArray &jpeg);

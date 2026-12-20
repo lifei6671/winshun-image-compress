@@ -2,6 +2,8 @@
 #include "containers.h"
 
 #include <QBuffer>
+#include <QHash>
+#include <QScopeGuard>
 #include <QSet>
 #include <QCryptographicHash>
 #include <QColorSpace>
@@ -276,6 +278,22 @@ QImage jpegPixels(const Image &im) {
     p.end();
     return q.convertToFormat(QImage::Format_RGB888);
 }
+static QImage remapped(liq_result *result, liq_image *pic, QSize size) {
+    QImage out(size, QImage::Format_Indexed8);
+    require(!out.isNull(), "调色板图像内存不足");
+    QVector<unsigned char *> rows(out.height());
+    for (int i = 0; i < out.height(); ++i)
+        rows[i] = out.scanLine(i);
+    require(liq_write_remapped_image_rows(result, pic, rows.data()) == LIQ_OK, "调色板映射失败");
+    const liq_palette *pal = liq_get_palette(result);
+    QList<QRgb> table;
+    for (unsigned i = 0; i < pal->count; i++) {
+        auto c = pal->entries[i];
+        table.append(qRgba(c.r, c.g, c.b, c.a));
+    }
+    out.setColorTable(table);
+    return out;
+}
 static QImage quantized(const Image &source, const Plan &plan) {
     QImage rgba = source.pixels.convertToFormat(QImage::Format_RGBA8888);
     Owner<liq_attr, liq_attr_destroy> attr(checked(liq_attr_create()), liq_attr_destroy);
@@ -291,19 +309,7 @@ static QImage quantized(const Image &source, const Plan &plan) {
     ok(liq_image_quantize(pic.get(), attr.get(), &raw));
     Owner<liq_result, liq_result_destroy> result(raw, liq_result_destroy);
     ok(liq_set_dithering_level(raw, float(qBound(0., plan.dither, 1.))));
-    QImage out(rgba.size(), QImage::Format_Indexed8);
-    QVector<unsigned char *> rows(out.height());
-    for (int i = 0; i < out.height(); ++i)
-        rows[i] = out.scanLine(i);
-    ok(liq_write_remapped_image_rows(raw, pic.get(), rows.data()));
-    const liq_palette *pal = liq_get_palette(raw);
-    QList<QRgb> table;
-    for (unsigned i = 0; i < pal->count; i++) {
-        auto c = pal->entries[i];
-        table.append(qRgba(c.r, c.g, c.b, c.a));
-    }
-    out.setColorTable(table);
-    return out;
+    return remapped(raw, pic.get(), rgba.size());
 }
 
 static heif_error writeHeif(heif_context *, const void *data, size_t n, void *dest) {
@@ -589,7 +595,7 @@ static QByteArray writeAvif(const Image &src, const Plan &p) {
     return data;
 }
 
-static void readWebp(Image &im) {
+static void readWebp(Image &im, bool keepFrames) {
     require(im.raw.size() >= 12 &&
                 qFromLittleEndian<quint32>(im.raw.constData() + 4) == quint64(im.raw.size() - 8),
             "WebP RIFF 长度错误");
@@ -608,10 +614,7 @@ static void readWebp(Image &im) {
     im.size =
         QSize(WebPDemuxGetI(dm.get(), WEBP_FF_CANVAS_WIDTH), WebPDemuxGetI(dm.get(), WEBP_FF_CANVAS_HEIGHT));
     im.frames = WebPDemuxGetI(dm.get(), WEBP_FF_FRAME_COUNT);
-    dimensions(im.size.width(), im.size.height(), 0, im.raw.size());
-    require(im.frames >= 1 && im.frames <= 512 &&
-                qint64(im.frames) * im.size.width() * im.size.height() <= 64000000,
-            "WebP 帧预算超限");
+    container::animationDimensions(im.size.width(), im.size.height(), im.frames, im.raw.size(), keepFrames);
     const auto flags = WebPDemuxGetI(dm.get(), WEBP_FF_FORMAT_FLAGS);
     im.alpha = flags & ALPHA_FLAG;
     auto readChunk = [&](const char *name) {
@@ -631,29 +634,52 @@ static void readWebp(Image &im) {
     im.exif = readChunk("EXIF");
     im.xmp = readChunk("XMP ");
     if (flags & ANIMATION_FLAG) {
-        protect(im, "保留 WebP 动画与播放语义");
+        // A partial frame may leave transparent canvas even without an ALPH chunk.
+        im.alpha = true;
+        im.preserveAnimation = true;
+        if (im.frames == 1)
+            protect(im, "保留单帧 WebP 的播放设置");
+        im.loop = WebPDemuxGetI(dm.get(), WEBP_FF_LOOP_COUNT);
         WebPAnimDecoderOptions opts;
         require(WebPAnimDecoderOptionsInit(&opts), "WebP 解码器不兼容");
         opts.color_mode = MODE_RGBA;
         Owner<WebPAnimDecoder, WebPAnimDecoderDelete> dec(checked(WebPAnimDecoderNew(&data, &opts)),
                                                           WebPAnimDecoderDelete);
-        int n = 0;
+        int previous = 0;
         while (WebPAnimDecoderHasMoreFrames(dec.get())) {
             uint8_t *raw = nullptr;
             int ts = 0;
             require(WebPAnimDecoderGetNext(dec.get(), &raw, &ts), "WebP 动画损坏");
-            if (n++ == 0)
-                im.pixels = QImage(raw, im.size.width(), im.size.height(), im.size.width() * 4,
-                                   QImage::Format_RGBA8888)
-                                .copy();
+            require(ts >= previous, "WebP 动画总时长超限");
+            im.delays.append(ts - previous);
+            previous = ts;
+            const QImage frame(raw, im.size.width(), im.size.height(), im.size.width() * 4,
+                               QImage::Format_RGBA8888);
+            im.frameHashes.append(container::frameHash(frame));
+            if (keepFrames || im.pixels.isNull()) {
+                // The decoder reuses this buffer on the next call.
+                auto owned = frame.copy();
+                require(!owned.isNull(), "WebP 动画内存不足");
+                if (im.pixels.isNull())
+                    im.pixels = owned;
+                if (keepFrames)
+                    im.animation.append(owned);
+            }
         }
-        require(n == im.frames, "WebP 动画少帧");
+        require(im.delays.size() == im.frames, "WebP 动画少帧");
     } else {
         im.pixels = QImage(im.size, QImage::Format_RGBA8888);
         require(!im.pixels.isNull() && WebPDecodeRGBAInto(data.bytes, data.size, im.pixels.bits(),
                                                           im.pixels.sizeInBytes(), im.pixels.bytesPerLine()),
                 "WebP 解码失败");
     }
+}
+static QByteArray assembleWebp(WebPMux *mux) {
+    WebPData out{};
+    require(WebPMuxAssemble(mux, &out) == WEBP_MUX_OK, "WebP 容器写入失败");
+    auto cleanup = qScopeGuard([&] { WebPDataClear(&out); });
+    require(out.size <= (128u << 20), "WebP 输出超过 128 MiB");
+    return copy(out.bytes, out.size);
 }
 static QByteArray writeWebp(const Image &im, const Plan &p) {
     auto q = im.pixels.convertToFormat(QImage::Format_RGBA8888);
@@ -673,7 +699,7 @@ static QByteArray writeWebp(const Image &im, const Plan &p) {
     WebPMemoryWriterInit(&wr);
     pic.writer = WebPMemoryWrite;
     pic.custom_ptr = &wr;
-    bool ok = WebPPictureImportRGBA(&pic, q.bits(), q.bytesPerLine()) && WebPEncode(&config, &pic);
+    bool ok = WebPPictureImportRGBA(&pic, q.constBits(), q.bytesPerLine()) && WebPEncode(&config, &pic);
     QByteArray data = copy(wr.mem, wr.size);
     WebPPictureFree(&pic);
     WebPMemoryWriterClear(&wr);
@@ -690,11 +716,28 @@ static QByteArray writeWebp(const Image &im, const Plan &p) {
     set("ICCP", im.icc);
     set("EXIF", im.exif);
     set("XMP ", im.xmp);
-    WebPData out{};
-    require(WebPMuxAssemble(mux.get(), &out) == WEBP_MUX_OK, "WebP 容器写入失败");
-    auto result = copy(out.bytes, out.size);
-    WebPDataClear(&out);
-    return result;
+    return assembleWebp(mux.get());
+}
+static QByteArray writeAnimatedWebp(const Image &im, const Plan &p) {
+    Owner<WebPMux, WebPMuxDelete> mux(checked(WebPMuxNew()), WebPMuxDelete);
+    WebPMuxAnimParams params{0, im.loop};
+    require(WebPMuxSetAnimationParams(mux.get(), &params) == WEBP_MUX_OK, "WebP 循环设置失败");
+    // Explicit ANMF chunks keep identical consecutive frames and their individual delays.
+    qsizetype total = 0;
+    for (int i = 0; i < im.frames; ++i) {
+        Image frame;
+        frame.pixels = im.animation[i];
+        const auto encoded = writeWebp(frame, p);
+        total += encoded.size();
+        require(total <= (128 << 20), "WebP 动画超过 128 MiB");
+        WebPMuxFrameInfo info{};
+        info.id = WEBP_CHUNK_ANMF;
+        info.bitstream = {bytes(encoded), size_t(encoded.size())};
+        info.duration = im.delays[i];
+        info.blend_method = WEBP_MUX_NO_BLEND;
+        require(WebPMuxPushFrame(mux.get(), &info, 1) == WEBP_MUX_OK, "WebP 动画写帧失败");
+    }
+    return assembleWebp(mux.get());
 }
 namespace {
 quint32 little(QByteArrayView a, qsizetype p, int width) {
@@ -813,11 +856,10 @@ QByteArray writeIcon(const Image &im) {
     setLittle(o, 18, 22, 4);
     return o + png;
 }
-void readGif(Image &im) {
+void readGif(Image &im, bool keepFrames) {
     QByteArrayView b(im.raw);
     require(b.size() >= 13, "GIF 文件截断");
     int w = little(b, 6, 2), h = little(b, 8, 2);
-    dimensions(w, h, 0, im.raw.size());
     im.size = {w, h};
     const auto aspect = quint8(b[12]);
     if (aspect != 0 && aspect != 49)
@@ -860,8 +902,8 @@ void readGif(Image &im) {
         require(tag == 0x2c && pos <= b.size() - 9, "GIF 图像描述符无效");
         int x = little(b, pos, 2), y = little(b, pos + 2, 2), fw = little(b, pos + 4, 2),
             fh = little(b, pos + 6, 2), flags = quint8(b[pos + 8]);
-        dimensions(w, h, qint64(count) * w * h, im.raw.size());
-        require(++count <= 512 && fw > 0 && fh > 0 && x + fw <= w && y + fh <= h, "GIF 帧尺寸无效");
+        require(++count <= 512, "GIF 动画超过 512 帧");
+        require(fw > 0 && fh > 0 && x + fw <= w && y + fh <= h, "GIF 帧尺寸无效");
         if (count == 1)
             firstFull = x == 0 && y == 0 && w == fw && h == fh;
         pos += 9 + (flags & 128 ? 3 * (2 << (flags & 7)) : 0);
@@ -870,6 +912,7 @@ void readGif(Image &im) {
         skipSub();
     }
     require(end && count > 0, "GIF 缺少结尾或帧");
+    container::animationDimensions(w, h, count, im.raw.size(), keepFrames);
     QBuffer stream(&im.raw);
     stream.open(QIODevice::ReadOnly);
     auto input = [](GifFileType *file, GifByteType *dst, int length) -> int {
@@ -945,6 +988,8 @@ void readGif(Image &im) {
         }
         im.frameHashes.append(container::frameHash(canvas));
         im.delays.append(control.DelayTime * 10);
+        if (keepFrames && count > 1)
+            im.animation.append(canvas);
         if (control.DisposalMode == DISPOSE_PREVIOUS) {
             canvas = previous;
             previous = {};
@@ -956,7 +1001,7 @@ void readGif(Image &im) {
         }
     }
     if (count > 1 && im.loop != -1 && (!firstFull || !firstOpaque))
-        protect(im, "保留 GIF 循环首帧的透明画布语义");
+        im.preserveAnimation = true;
     if (count == 1 && (im.loop != -1 || im.delays[0] != 0))
         protect(im, "保留单帧 GIF 的播放设置");
 }
@@ -967,49 +1012,311 @@ int gifOutput(GifFileType *h, const GifByteType *p, int n) {
     out->append(reinterpret_cast<const char *>(p), n);
     return n;
 }
-QByteArray writeGif(const Image &im, const Plan &p) {
-    Plan plan = p;
+// Try an exact palette first. GIF transparency is a single index, with no hidden RGB.
+QImage gifPalette(const QImage &pixels, bool strict, bool animated, bool reserveTransparency = false) {
+    Image frame;
+    frame.pixels = pixels.convertToFormat(QImage::Format_ARGB32);
+    QImage indexed(pixels.size(), QImage::Format_Indexed8);
+    require(!frame.pixels.isNull() && !indexed.isNull(), "GIF 画布内存不足");
+    QHash<QRgb, int> indices;
+    QList<QRgb> colors;
+    if (reserveTransparency) {
+        indices.insert(0, 0);
+        colors.append(0);
+    }
+    bool overflow = false, transparent = false;
+    for (int y = 0; y < pixels.height(); ++y) {
+        auto row = reinterpret_cast<QRgb *>(frame.pixels.scanLine(y));
+        auto dst = indexed.scanLine(y);
+        for (int x = 0; x < pixels.width(); ++x) {
+            const auto c = row[x];
+            require(!strict || qAlpha(c) == 255 || c == 0, "GIF 无法无损保留半透明或透明像素的隐藏颜色");
+            row[x] = qAlpha(c) < 128 ? 0 : c | 0xff000000u;
+            transparent |= !row[x];
+            if (overflow)
+                continue;
+            int index = indices.value(row[x], -1);
+            if (index < 0) {
+                if (colors.size() == 256) {
+                    require(!strict, "GIF 每帧最多 256 色，无法严格无损转换");
+                    if (animated)
+                        return {}; // Quantize the animation together, never one frame at a time.
+                    overflow = true;
+                    continue;
+                }
+                index = int(colors.size());
+                colors.append(row[x]);
+                indices.insert(row[x], index);
+            }
+            dst[x] = uchar(index);
+        }
+    }
+    if (!overflow) {
+        indexed.setColorTable(colors);
+        return indexed;
+    }
+    Plan plan;
     plan.minQuality = 0;
     plan.quality = 100;
-    plan.colors = 256;
-    auto q = quantized(im, plan);
-    int size = 2;
-    while (size < q.colorCount())
-        size *= 2;
-    Owner<ColorMapObject, GifFreeMapObject> map(checked(GifMakeMapObject(size, nullptr)), GifFreeMapObject);
-    int alpha = -1;
-    for (int i = 0; i < q.colorCount(); ++i) {
-        auto c = q.color(i);
-        map->Colors[i] = {GifByteType(qRed(c)), GifByteType(qGreen(c)), GifByteType(qBlue(c))};
-        if (qAlpha(c) < 128 && alpha < 0)
-            alpha = i;
+    plan.colors = transparent ? 255 : 256;
+    indexed = quantized(frame, plan);
+    // Keep the actual transparency mask independent of palette reduction and dithering.
+    if (transparent) {
+        const int alpha = indexed.colorCount();
+        indexed.setColor(alpha, 0);
+        for (int i = 0; i < alpha; ++i)
+            indexed.setColor(i, indexed.color(i) | 0xff000000u);
+        for (int y = 0; y < pixels.height(); ++y) {
+            const auto row = reinterpret_cast<const QRgb *>(frame.pixels.constScanLine(y));
+            auto dst = indexed.scanLine(y);
+            for (int x = 0; x < pixels.width(); ++x)
+                if (!row[x])
+                    dst[x] = uchar(alpha);
+        }
     }
+    return indexed;
+}
+
+// Compare composited canvases: clearing the previous frame can change pixels
+// outside the rectangle stored in the current WebP chunk.
+QRect changedCanvas(const QImage &before, const QImage &after) {
+    QRect bounds;
+    for (int y = 0; y < after.height(); ++y) {
+        const auto a = reinterpret_cast<const quint32 *>(before.constScanLine(y));
+        const auto b = reinterpret_cast<const quint32 *>(after.constScanLine(y));
+        int left = 0, right = after.width() - 1;
+        while (left <= right && a[left] == b[left])
+            ++left;
+        if (left > right)
+            continue;
+        while (a[right] == b[right])
+            --right;
+        bounds |= QRect(left, y, right - left + 1, 1);
+    }
+    return bounds;
+}
+
+// Only perturb colors with a noticeable quantization error. The Bayer matrix
+// stays anchored to the canvas, even when the update rectangle moves.
+bool ditherGif(QImage &opaque, const QImage &indexed, QPoint origin) {
+    static constexpr int bayer[4][4] = {
+        {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}
+    };
+    const auto palette = indexed.colorTable();
+    bool adjusted = false;
+    for (int y = 0; y < opaque.height(); ++y) {
+        auto row = opaque.scanLine(y);
+        const auto nearest = indexed.constScanLine(y);
+        for (int x = 0; x < opaque.width(); ++x) {
+            const int rank = bayer[(origin.y() + y) & 3][(origin.x() + x) & 3];
+            if (rank >= 8)
+                continue;
+            const auto color = palette[nearest[x]];
+            auto pixel = row + 4 * x;
+            const int error[] = {pixel[0] - qRed(color), pixel[1] - qGreen(color), pixel[2] - qBlue(color)};
+            if (std::abs(error[0]) + std::abs(error[1]) + std::abs(error[2]) < 7)
+                continue;
+            adjusted = true;
+            for (int c = 0; c < 3; ++c) {
+                const int offset = std::clamp(error[c] * (8 - rank) / 6, -6, 6);
+                pixel[c] = uchar(std::clamp(pixel[c] + offset, 0, 255));
+            }
+        }
+    }
+    return adjusted;
+}
+
+// Use one palette for the entire timeline. Sample every frame, but bound the histogram
+// independently of the number of full canvases held by the decoder.
+void quantizeAnimation(const QVector<QImage> &frames, QVector<QImage> &indexed) {
+    Owner<liq_attr, liq_attr_destroy> attr(checked(liq_attr_create()), liq_attr_destroy);
+    auto ok = [](liq_error e) { require(e == LIQ_OK, "GIF 动画调色板生成失败"); };
+    ok(liq_set_max_colors(attr.get(), 255)); // One extra index for skipped pixels.
+    ok(liq_set_speed(attr.get(), 6));
+    auto image = [&](const QImage &q) {
+        require(!q.isNull(), "GIF 动画调色板内存不足");
+        return Owner<liq_image, liq_image_destroy>(
+            checked(liq_image_create_rgba(attr.get(), q.constBits(), q.width(), q.height(), 0)),
+            liq_image_destroy);
+    };
+    Owner<liq_histogram, liq_histogram_destroy> hist(checked(liq_histogram_create(attr.get())),
+                                                   liq_histogram_destroy);
+    const auto &first = frames.first();
+    const double scale = std::min(1., std::sqrt(2000000. / frames.size() / first.width() / first.height()));
+    const QSize size(qMax(1, qRound(first.width() * scale)), qMax(1, qRound(first.height() * scale)));
+    for (const auto &frame : frames) {
+        auto sample = frame.scaled(size).convertToFormat(QImage::Format_RGBX8888);
+        auto pic = image(sample);
+        ok(liq_histogram_add_image(hist.get(), attr.get(), pic.get()));
+    }
+    liq_result *raw = nullptr;
+    ok(liq_histogram_quantize(hist.get(), attr.get(), &raw));
+    Owner<liq_result, liq_result_destroy> result(raw, liq_result_destroy);
+    // Error diffusion can change an entire scanline when only one source pixel changed.
+    ok(liq_set_dithering_level(raw, 0));
+    for (int i = 0; i < frames.size(); ++i) {
+        const auto &frame = frames[i];
+        const QRect rect = i ? changedCanvas(frames[i - 1], frame) : frame.rect();
+        if (rect.isEmpty()) {
+            indexed[i] = indexed[i - 1];
+            continue;
+        }
+        auto opaque = frame.copy(rect).convertToFormat(QImage::Format_RGBX8888);
+        auto map = [&] {
+            auto pic = image(opaque);
+            return remapped(raw, pic.get(), rect.size());
+        };
+        auto patch = map();
+        if (ditherGif(opaque, patch, rect.topLeft()))
+            patch = map();
+        const int alpha = patch.colorCount();
+        if (!i) {
+            patch.setColor(alpha, 0);
+            indexed[i] = std::move(patch);
+        } else {
+            indexed[i] = indexed[i - 1];
+        }
+        for (int y = rect.top(); y <= rect.bottom(); ++y) {
+            const auto src = frame.constScanLine(y);
+            auto dst = indexed[i].scanLine(y);
+            if (i)
+                memcpy(dst + rect.left(), patch.constScanLine(y - rect.top()), rect.width());
+            for (int x = rect.left(); x <= rect.right(); ++x)
+                if (src[4 * x + 3] < 128)
+                    dst[x] = uchar(alpha);
+        }
+    }
+}
+
+// Preserve exact colors when possible, including GIFs with more than 256 colors
+// across the whole animation that still fit per-frame palettes.
+void indexGifFrames(const Image &src, Image &ref, bool strict, bool transparent) {
+    QList<QRgb> colors;
+    QHash<QRgb, int> indices;
+    for (int i = 0; i < src.frames; ++i) {
+        auto q = gifPalette(src.animation[i], strict, true, transparent);
+        if (q.isNull()) {
+            quantizeAnimation(src.animation, ref.animation);
+            return;
+        }
+        ref.animation[i] = q;
+        for (QRgb color : q.colorTable()) {
+            if (colors.size() <= 256 && !indices.contains(color)) {
+                indices.insert(color, int(colors.size()));
+                colors.append(color);
+            }
+        }
+    }
+    if (colors.size() > 256)
+        return;
+    if (!transparent && colors.size() < 256)
+        colors.append(0);
+    for (auto &q : ref.animation) {
+        uchar map[256];
+        for (int j = 0; j < q.colorCount(); ++j)
+            map[j] = uchar(indices.value(q.color(j)));
+        for (int y = 0; y < q.height(); ++y) {
+            auto row = q.scanLine(y);
+            for (int x = 0; x < q.width(); ++x)
+                row[x] = map[row[x]];
+        }
+        q.setColorTable(colors);
+    }
+}
+
+// A transparent GIF pixel skips drawing. To erase an opaque pixel, the preceding
+// rectangle must include it and request disposal to background.
+QRect gifChanges(QImage &frame, const QImage *previous, const QImage &next, int alpha,
+                 bool &clearAfter) {
+    int left = frame.width(), right = -1, top = frame.height(), bottom = -1;
+    clearAfter = false;
+    for (int y = 0; y < frame.height(); ++y) {
+        auto row = frame.scanLine(y);
+        const auto before = previous ? previous->constScanLine(y) : nullptr;
+        const auto after = next.constScanLine(y);
+        for (int x = 0; x < frame.width(); ++x) {
+            const bool erase = row[x] != alpha && after[x] == alpha;
+            clearAfter |= erase;
+            const bool unchanged = before ? row[x] == before[x] : row[x] == alpha;
+            if (unchanged && alpha >= 0)
+                row[x] = uchar(alpha);
+            if (unchanged && !erase)
+                continue;
+            left = std::min(left, x);
+            right = std::max(right, x);
+            top = std::min(top, y);
+            bottom = y;
+        }
+    }
+    // Keep a timed frame even if its entire canvas matches the previous one.
+    return right < 0 ? QRect(0, 0, 1, 1) : QRect(QPoint(left, top), QPoint(right, bottom));
+}
+
+QByteArray writeGif(const Image &im, const Plan &p) {
+    const bool animated = im.frames > 1;
+    const bool shared = animated && std::all_of(im.animation.begin(), im.animation.end(), [&](const QImage &q) {
+        return q.colorTable() == im.animation.first().colorTable();
+    });
+    bool cleared = true;
     QByteArray out;
     int error = 0;
     auto handle = EGifOpen(&out, gifOutput, &error);
     require(handle, "无法初始化 GIF");
-    auto ok = EGifPutScreenDesc(handle, q.width(), q.height(), 8, 0, map.get()) != GIF_ERROR;
-    if (ok && alpha >= 0) {
-        GraphicsControlBlock g{DISPOSAL_UNSPECIFIED, false, 0, alpha};
-        GifByteType extension[4];
-        EGifGCBToExtension(&g, extension);
-        ok = EGifPutExtension(handle, GRAPHICS_EXT_FUNC_CODE, 4, extension) != GIF_ERROR;
+    auto close = qScopeGuard([&] { EGifCloseFile(handle, &error); });
+    EGifSetGifVersion(handle, true);
+    auto put = [](int status) { require(status != GIF_ERROR, "GIF 写入失败"); };
+    for (int i = 0; i < im.frames; ++i) {
+        QImage q = animated ? im.animation[i] : im.pixels;
+        if (!animated && q.format() != QImage::Format_Indexed8)
+            q = gifPalette(q, p.lossless, false);
+        require(q.format() == QImage::Format_Indexed8, "GIF 帧缺少调色板");
+        int size = 2;
+        while (size < q.colorCount())
+            size *= 2;
+        Owner<ColorMapObject, GifFreeMapObject> map(checked(GifMakeMapObject(size, nullptr)), GifFreeMapObject);
+        int alpha = NO_TRANSPARENT_COLOR;
+        for (int j = 0; j < q.colorCount(); ++j) {
+            auto c = q.color(j);
+            map->Colors[j] = {GifByteType(qRed(c)), GifByteType(qGreen(c)), GifByteType(qBlue(c))};
+            if (!qAlpha(c))
+                alpha = j;
+        }
+        if (!i) {
+            put(EGifPutScreenDesc(handle, q.width(), q.height(), 8, 0, animated && !shared ? nullptr : map.get()));
+            if (animated && im.loop >= 0) {
+                const GifByteType loop[] = {1, GifByteType(im.loop), GifByteType(im.loop >> 8)};
+                put(EGifPutExtensionLeader(handle, APPLICATION_EXT_FUNC_CODE));
+                put(EGifPutExtensionBlock(handle, 11, "NETSCAPE2.0"));
+                put(EGifPutExtensionBlock(handle, 3, loop));
+                put(EGifPutExtensionTrailer(handle));
+            }
+        }
+        auto rect = q.rect();
+        if (shared) {
+            const QImage *previous = cleared ? nullptr : &im.animation[i - 1];
+            const auto changes = gifChanges(q, previous, im.animation[(i + 1) % im.frames], alpha, cleared);
+            if (i)
+                rect = changes;
+        }
+        if (animated || alpha >= 0) {
+            GraphicsControlBlock g{animated ? (cleared ? DISPOSE_BACKGROUND : DISPOSE_DO_NOT) : DISPOSAL_UNSPECIFIED,
+                                   false, animated ? im.delays[i] / 10 : 0, alpha};
+            GifByteType extension[4];
+            EGifGCBToExtension(&g, extension);
+            put(EGifPutExtension(handle, GRAPHICS_EXT_FUNC_CODE, 4, extension));
+        }
+        put(EGifPutImageDesc(handle, rect.x(), rect.y(), rect.width(), rect.height(), false,
+                             animated && !shared ? map.get() : nullptr));
+        for (int y = rect.top(); y <= rect.bottom(); ++y)
+            put(EGifPutLine(handle, q.scanLine(y) + rect.left(), rect.width()));
     }
-    ok = ok && EGifPutImageDesc(handle, 0, 0, q.width(), q.height(), false, nullptr) != GIF_ERROR;
-    for (int y = 0; y < q.height() && ok; y++) {
-        auto row = q.scanLine(y);
-        for (int x = 0; alpha >= 0 && x < q.width(); x++)
-            if (qAlpha(q.color(row[x])) < 128)
-                row[x] = alpha;
-        ok = EGifPutLine(handle, row, q.width()) != GIF_ERROR;
-    }
-    auto closed = EGifCloseFile(handle, &error);
-    require(ok && closed != GIF_ERROR, "GIF 写入失败");
+    close.dismiss();
+    put(EGifCloseFile(handle, &error));
     return out;
 }
 } // namespace
 
-Image decode(const QByteArray &raw) {
+Image decode(const QByteArray &raw, const QString &animationTarget) {
     require(!raw.isEmpty() && raw.size() <= 128 * 1024 * 1024, "空文件或文件超过 128 MiB");
     Image im;
     im.raw = raw;
@@ -1039,10 +1346,10 @@ Image decode(const QByteArray &raw) {
         }
     } else if (a.size() > 12 && a.startsWith("RIFF") && a.sliced(8, 4) == "WEBP") {
         im.format = "webp";
-        readWebp(im);
+        readWebp(im, animationTarget == "gif");
     } else if (a.startsWith("GIF87a") || a.startsWith("GIF89a")) {
         im.format = "gif";
-        readGif(im);
+        readGif(im, animationTarget == "webp");
     } else if (a.startsWith(QByteArrayView("II*\0", 4)) || a.startsWith(QByteArrayView("MM\0*", 4)) ||
                a.startsWith(QByteArrayView("II+\0", 4)) || a.startsWith(QByteArrayView("MM\0+", 4))) {
         im.format = "tiff";
@@ -1080,6 +1387,52 @@ Image decode(const QByteArray &raw) {
         protect(im, "保留增益图元数据");
     return im;
 }
+static Image prepareAnimation(const Image &src, const QString &target, bool strict) {
+    require(src.animation.size() == src.frames && src.delays.size() == src.frames,
+            "动画仅支持 GIF 与 WebP 互转");
+    if (!src.protectedReason.isEmpty())
+        fail(src.protectedReason);
+    Image ref = src;
+    // NETSCAPE counts repeats after the first play. WebP counts total plays.
+    // GIF without the extension plays once. Both formats use zero for infinite.
+    if (src.format == "gif" && target == "webp") {
+        require(src.loop < 65535, "WebP 无法保留此 GIF 循环次数");
+        ref.loop = src.loop < 0 ? 1 : src.loop == 0 ? 0 : src.loop + 1;
+        return ref;
+    }
+    require(src.format == "webp" && target == "gif", "动画仅支持 GIF 与 WebP 互转");
+    require(src.icc.isEmpty() && src.exif.isEmpty() && src.xmp.isEmpty(),
+            "GIF 无法完整保留 WebP 动画的 ICC、EXIF 或 XMP 元数据");
+    ref.loop = src.loop == 1 ? -1 : src.loop == 0 ? 0 : src.loop - 1;
+    // Even an opaque frame must clear to transparent before the next frame.
+    // Many GIF players only use a transparent background if the first GCE declares one.
+    const bool transparent = std::any_of(src.animation.begin(), src.animation.end(), [](const QImage &q) {
+        for (int y = 0; y < q.height(); ++y) {
+            const auto row = q.constScanLine(y);
+            for (int x = 0; x < q.width(); ++x)
+                if (row[4 * x + 3] < 128)
+                    return true;
+        }
+        return false;
+    });
+    int remainder = 0;
+    for (int i = 0; i < src.frames; ++i) {
+        const int ms = src.delays[i];
+        require(ms <= 655350, "动画帧时长超出 GIF 上限");
+        require(!strict || ms % 10 == 0, "GIF 帧时长精度为 10 毫秒，无法严格无损转换");
+        // Round cumulative timestamps so e.g. 33 ms frames do not all become 30 ms.
+        const int rounded = ms ? qBound(10, ((ms + remainder + 5) / 10) * 10, 655350) : 0;
+        remainder = qBound(-5, remainder + ms - rounded, 5);
+        ref.delays[i] = rounded;
+    }
+    indexGifFrames(src, ref, strict, transparent);
+    if (!strict) {
+        for (int i = 0; i < src.frames; ++i)
+            ref.frameHashes[i] = container::frameHash(ref.animation[i]);
+        ref.pixels = ref.animation.first().convertToFormat(QImage::Format_RGBA8888);
+    }
+    return ref;
+}
 Image prepare(const Image &src, const QString &targetName, bool strict) {
     const QString target = canonical(targetName);
     Image ref = src;
@@ -1099,6 +1452,8 @@ Image prepare(const Image &src, const QString &targetName, bool strict) {
     }
     if (src.format == target)
         return ref;
+    if (src.frames > 1 && (src.format == "gif" || src.format == "webp"))
+        return prepareAnimation(src, target, strict);
     if (strict) {
         const bool srgbNclx =
             (src.format == "heic" || src.format == "avif") && src.primaries == 1 && src.transfer == 13;
@@ -1211,6 +1566,8 @@ Image prepare(const Image &src, const QString &targetName, bool strict) {
     const bool addDpi =
         ref.dpmX > 0 && ref.dpmY > 0 && (target == "webp" || target == "heic" || target == "avif" || rotate);
     container::updateExif(ref, rotate, addDpi);
+    if (target == "gif")
+        ref.pixels = gifPalette(ref.pixels, false, false);
     return ref;
 }
 QByteArray encode(const Image &src, const QString &name, const Plan &p) {
@@ -1224,6 +1581,12 @@ QByteArray encode(const Image &src, const QString &name, const Plan &p) {
     if (src.frames > 1 && !(same && target == "tiff")) {
         if (same)
             return src.raw;
+        if (src.animation.size() == src.frames && src.delays.size() == src.frames) {
+            if (src.format == "gif" && target == "webp")
+                return writeAnimatedWebp(src, p);
+            if (src.format == "webp" && target == "gif")
+                return writeGif(src, p);
+        }
         fail("多帧、多页或多尺寸输入仅支持原格式");
     }
     require(!src.pixels.isNull(), "缺少可编码的像素");
@@ -1277,7 +1640,7 @@ QByteArray encode(const Image &src, const QString &name, const Plan &p) {
     }
     fail("不支持该输出格式");
 }
-bool compatible(const Image &s, const Image &t, bool strict, QString *reason) {
+bool compatible(const Image &s, const Image &t, bool strict, QString *reason, const FrameCheck &checkFrame) {
     auto no = [&](const char *msg) {
         if (reason)
             *reason = QString::fromUtf8(msg);
@@ -1321,8 +1684,18 @@ bool compatible(const Image &s, const Image &t, bool strict, QString *reason) {
     if (s.dpmX && s.dpmY && t.dpmX && t.dpmY &&
         std::abs(double(s.dpmX) / s.dpmY - double(t.dpmX) / t.dpmY) > .001 * double(s.dpmX) / s.dpmY)
         return no("非方形像素比例变化");
-    if (s.frames > 1 && (s.loop != t.loop || s.delays != t.delays || s.frameHashes != t.frameHashes))
-        return no("动画播放或多页内容变化");
+    if (s.frames > 1) {
+        if (s.loop != t.loop || s.delays != t.delays)
+            return no("动画循环或帧时长变化");
+        if (s.frameHashes != t.frameHashes) {
+            if (strict || !checkFrame || s.format != "gif" || t.format != "webp" ||
+                s.animation.size() != s.frames || t.animation.size() != t.frames)
+                return no("动画帧或多页内容变化");
+            for (int i = 0; i < s.frames; ++i)
+                if (!checkFrame(s.animation[i], t.animation[i]))
+                    return no("WebP 动画帧未达到画质要求");
+        }
+    }
     if (s.depth > 8 && s.depth != t.depth)
         return no("原位深变化");
     if (!strict)

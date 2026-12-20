@@ -30,9 +30,7 @@ void protect(Image &im, const QString &why) {
     if (im.protectedReason.isEmpty())
         im.protectedReason = why;
 }
-void dimensions(qint64 w, qint64 h, qint64 prior, qint64 bytes) {
-    need(w > 0 && h > 0 && w <= 36000000 && h <= 36000000 && w * h <= 36000000 && prior + w * h <= 64000000,
-         "图像或累计帧尺寸超出预算");
+static quint64 memoryBudget() {
     quint64 memory = 1536ULL << 20;
 #ifdef Q_OS_WIN
     MEMORYSTATUSEX s{};
@@ -40,7 +38,23 @@ void dimensions(qint64 w, qint64 h, qint64 prior, qint64 bytes) {
     if (GlobalMemoryStatusEx(&s))
         memory = std::min<quint64>(memory, s.ullAvailPhys / 2);
 #endif
-    need(quint64(32 * w * h + 3 * bytes) <= memory, "图像超过可用内存预算");
+    return memory;
+}
+void dimensions(qint64 w, qint64 h, qint64 prior, qint64 bytes) {
+    need(w > 0 && h > 0 && w <= 36000000 && h <= 36000000 && w * h <= 36000000 && prior + w * h <= 64000000,
+         "图像或累计帧尺寸超出预算");
+    need(quint64(32 * w * h + 3 * bytes) <= memoryBudget(), "图像超过可用内存预算");
+}
+void animationDimensions(qint64 w, qint64 h, int frames, qint64 bytes, bool keepFrames) {
+    dimensions(w, h, 0, bytes);
+    need(frames >= 1 && frames <= 512, "动画帧数应为 1 至 512 帧");
+    if (frames == 1)
+        return;
+    // Bound total decoding work even for streamed frames. Conversion may simultaneously
+    // hold the source and the decoded candidate as full RGBA canvases.
+    const qint64 canvases = w * h * frames * (keepFrames ? 8 : 4);
+    if (quint64(32 * w * h + 3 * bytes + canvases) > memoryBudget())
+        fail(QStringLiteral("动画超出内存预算（%1 × %2，%3 帧）").arg(w).arg(h).arg(frames));
 }
 static quint64 field(QByteArrayView a, qsizetype at, int n) {
     need(at >= 0 && n > 0 && n <= 8 && at <= a.size() - n, "容器字段越界");

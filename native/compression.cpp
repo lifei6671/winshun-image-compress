@@ -255,14 +255,20 @@ class Search {
             elapsed.restart();
             QJsonObject report;
             try {
-                const auto decoded = codec::decode(data);
+                const bool lossyAnimation = !strict && reference.frames > 1;
+                const auto decoded = codec::decode(data, lossyAnimation ? source.format : QString());
                 QString reason;
-                if (!codec::compatible(reference, decoded, strict, &reason)) {
+                auto checkFrame = [&](const QImage &a, const QImage &b) {
+                    return evaluate(a, b).meets(settings);
+                };
+                if (!codec::compatible(reference, decoded, strict, &reason, checkFrame)) {
                     failure = reason;
                     qualityMs += elapsed.elapsed();
                     return false;
                 }
-                if (!strict) {
+                if (reference.frames > 1) {
+                    report.insert("frames", reference.frames);
+                } else if (!strict) {
                     const QImage &ref = displayReference;
                     const QImage out = codec::displayed(decoded);
                     auto checked = evaluate(ref, out);
@@ -319,11 +325,33 @@ class Search {
         p.threads = 2;
         return p;
     }
+    void animation() {
+        auto p = plan();
+        p.method = 2;
+        if (target == "gif") {
+            // prepare() already chose the palette and timing. Verify every resulting pixel.
+            p.lossless = true;
+            if (attempt([&] { return codec::encode(reference, target, p); }, QStringLiteral("GIF 动画转换"), true)
+                && available()) {
+                const auto gif = best;
+                attempt([&] { return tool("gifsicle/gifsicle.exe", {"-O2", "--careful", "-"}, gif, deadline); },
+                        QStringLiteral("GIF 动画转换与优化"), true);
+            }
+            return;
+        }
+        if (options.mode == "extreme" || options.mode == "lossy") {
+            if (attempt([&] { return codec::encode(reference, target, p); },
+                        QStringLiteral("WebP 动画，质量 %1").arg(p.quality)))
+                return;
+        }
+        p.lossless = true;
+        attempt([&] { return codec::encode(reference, target, p); }, QStringLiteral("WebP 动画无损转换"), true);
+    }
     void lossless() {
         if (target == "jpg" && !same()) {
             if (source.format == "svg")
                 fail(QStringLiteral("SVG 无法无损转为 JPG。请选择「高质量 JPEG」，或将输出格式改为 PNG。"));
-            fail(QStringLiteral("其他格式无法无损转为 JPG。请将压缩方式改为「高质量 JPEG」。"));
+            fail(QStringLiteral("其他格式无法无损转为 JPG。请将画质改为「高质量 JPEG」。"));
         }
         auto p = plan();
         p.lossless = true;
@@ -506,10 +534,12 @@ void process(const QString &path, const Options &options, const Checkpoint &chec
         checkpoint(smaller ? result : raw, note, ".svg", true, {{"kind", "svg"}});
         return;
     }
-    search.source = svg ? renderSvg(raw, options, deadline) : codec::decode(raw);
+    search.source = svg ? renderSvg(raw, options, deadline) : codec::decode(raw, options.format);
     search.target = options.format == "auto" ? search.source.format : codec::canonical(options.format);
     if (search.same())
         search.retain(raw, QStringLiteral("保留原始内容"));
+    if (search.same() && search.source.preserveAnimation)
+        return;
     if (!search.source.protectedReason.isEmpty()) {
         if (!search.same())
             fail(QStringLiteral("无法安全转换：") + search.source.protectedReason);
@@ -518,10 +548,14 @@ void process(const QString &path, const Options &options, const Checkpoint &chec
         return;
     }
     search.reference = codec::prepare(search.source, search.target, options.mode == "lossless");
+    search.source.animation.clear();
     if (search.source.frames > 1) {
-        if (!search.same())
+        if (search.same())
+            search.lossless();
+        else if (!search.reference.animation.isEmpty())
+            search.animation();
+        else
             fail(QStringLiteral("动画或多页图片仅支持原格式"));
-        search.lossless();
     } else if (options.mode == "lossless") {
         search.lossless();
     } else {

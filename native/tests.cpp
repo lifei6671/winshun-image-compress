@@ -19,6 +19,45 @@ static void require(bool okay, const char *message) {
     if (!okay)
         throw std::runtime_error(message);
 }
+static void testAnimations(const QTemporaryDir &temp) {
+    // Transparent GIF with cropped updates and a restore-previous second frame.
+    const auto gif = QByteArray::fromBase64(
+        "R0lGODlhCAAGAIEAAAAAAP8AAAAAAAAAACH/C05FVFNDQVBFMi4wAwECAAAh+QQFBAAAACwAAAAACAAGAAAIEgABCBxIsCCAAA"
+        "EMIjTIsCGAgAAh+QQNBQAAACwAAAIABAACAIEAAAAAAP8AAAAAAAAICQABAAgQQCDBgAAh+QQFBgAAACwCAAIABAACAIEAAAAA"
+        "gAAAAAAAAAAICQABAAgQQCDBgAAh+QQJBwAAACwEAAIABAACAIEAAAAAAAAAAAAAAAAICQABAAgQQCDBgAA7");
+    auto convert = [&](const QByteArray &raw, const QString &format, const QString &mode) {
+        QFile input(temp.filePath("animation.bin"));
+        require(input.open(QIODevice::WriteOnly) && input.write(raw) == raw.size(), "Write animation");
+        input.close();
+        compress::Options opts;
+        opts.mode = mode;
+        opts.format = format;
+        QByteArray output;
+        compress::process(input.fileName(), opts, [&](const QByteArray &data, const QString &,
+                              const QString &suffix, bool same, const QJsonObject &) {
+            require(same == (format == "auto") && (same || suffix == "." + format), "Animation suffix");
+            output = data;
+        }, QDateTime::currentMSecsSinceEpoch() + 5000);
+        return output;
+    };
+    const auto webp = convert(gif, "webp", "lossless");
+    const auto w = codec::decode(webp, "gif");
+    require(w.format == "webp" && w.frames == 4 && w.loop == 3 &&
+            w.delays == QVector<int>{40, 50, 60, 70}, "GIF repeats to total WebP plays");
+    require(w.animation[1].pixelColor(2, 2) == QColor(Qt::blue) &&
+            w.animation[2].pixelColor(2, 2).alpha() == 0 &&
+            w.animation[2].pixelColor(0, 2) == QColor(Qt::red), "Restore previous and preserve transparency");
+    const auto reversed = codec::decode(convert(webp, "gif", "smart"));
+    require(reversed.format == "gif" && reversed.loop == 2 && reversed.delays == w.delays &&
+            reversed.frameHashes == w.frameHashes, "Round trip every animation frame");
+    require(convert(webp, "auto", "smart") == webp && convert(gif, "auto", "smart") == gif,
+            "Original animation protection");
+    for (auto format : {"png", "jpg"}) {
+        bool rejected = false;
+        try { convert(webp, format, "smart"); } catch (const std::exception &) { rejected = true; }
+        require(rejected, "No silent animation flattening");
+    }
+}
 static void testSvg(const QTemporaryDir &temp) {
     const QByteArray svg = R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20">
     <!-- exported drawing -->
@@ -164,6 +203,7 @@ int main(int argc, char **argv) {
         QTemporaryDir temp;
         require(temp.isValid(), "Temporary directory");
         testSvg(temp);
+        testAnimations(temp);
         codec::Image heicSource;
         heicSource.format = "png";
         heicSource.pixels = QImage(32, 32, QImage::Format_RGB32);
